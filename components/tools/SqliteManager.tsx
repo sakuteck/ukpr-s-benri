@@ -138,15 +138,15 @@ const SqliteManager: React.FC = () => {
           {error && <p className="mt-4 text-red-500 font-bold">{error}</p>}
         </div>
       ) : (
-        <div className="bg-white rounded-3xl shadow-xl shadow-slate-200 border border-slate-100 overflow-hidden flex flex-col md:flex-row h-[800px]">
+        <div className="bg-white rounded-3xl shadow-xl shadow-slate-200 border border-slate-100 overflow-hidden flex flex-col md:flex-row min-h-[500px] h-[calc(100vh-13rem)] max-h-[850px]">
           {/* Sidebar */}
-          <div className="w-full md:w-64 bg-slate-50 border-r border-slate-200 p-4 overflow-y-auto shrink-0">
-             <div className="flex items-center justify-between mb-4">
-               <h3 className="font-bold text-slate-700 flex items-center gap-2">
+          <div className="w-full md:w-64 bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-3 sm:p-4 max-h-44 md:max-h-none overflow-y-auto shrink-0">
+             <div className="flex items-center justify-between mb-3">
+               <h3 className="font-bold text-slate-700 flex items-center gap-2 text-sm">
                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><line x1="3" x2="21" y1="9" y2="9"/><line x1="9" x2="9" y1="21" y2="9"/></svg>
-                 Tables
+                 テーブル一覧
                </h3>
-               <button onClick={() => setDb(null)} className="text-xs text-red-500 hover:underline">Close</button>
+               <button onClick={() => setDb(null)} className="text-xs text-red-500 hover:underline">閉じる</button>
              </div>
              <ul className="space-y-1">
                {tables.map(table => (

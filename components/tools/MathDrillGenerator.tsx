@@ -274,57 +274,57 @@ const MathDrillGenerator: React.FC = () => {
 
       {/* Drill Preview & Print Area */}
       {drillData && (
-        <div className="bg-white p-8 rounded shadow-lg print:shadow-none print:w-full print:p-0 print:m-0 w-full max-w-3xl mx-auto font-serif print:font-serif">
+        <div className="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl shadow-lg print:shadow-none print:w-full print:p-0 print:m-0 w-full max-w-3xl mx-auto font-serif print:font-serif overflow-hidden">
            <style>{`
              @media print {
                @page { margin: 1cm; size: A4 portrait; }
                body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
              }
            `}</style>
-           <div className="mb-6 flex justify-between items-end border-b-2 border-black pb-2">
-             <h1 className="text-2xl font-bold font-sans">100マス計算 ({drillData.operator})</h1>
-             <div className="text-right">
-               <div className="text-sm">日付: ____ / ____ / ____</div>
-               <div className="text-sm mt-1">タイム: ______ 分 ______ 秒</div>
-               <div className="text-sm mt-1">点数: ______ / 100</div>
+           <div className="mb-4 sm:mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-end border-b-2 border-black pb-2 gap-2">
+             <h1 className="text-xl sm:text-2xl font-bold font-sans">100マス計算 ({drillData.operator})</h1>
+             <div className="text-left sm:text-right text-xs sm:text-sm">
+               <div>日付: ____ / ____ / ____</div>
+               <div className="mt-1">タイム: ______ 分 ______ 秒</div>
+               <div className="mt-1">点数: ______ / 100</div>
              </div>
            </div>
            
            {drillData.operator === '-' && avoidNegative && (
-             <div className="text-xs text-right mb-2">※大きい数から小さい数を引いて計算してください</div>
+             <div className="text-xs text-right mb-2 text-slate-500">※大きい数から小さい数を引いて計算してください</div>
            )}
            {drillData.operator === '÷' && (
-             <div className="text-xs text-right mb-2">※あまりがあれば、あまりも書いてください</div>
+             <div className="text-xs text-right mb-2 text-slate-500">※あまりがあれば、あまりも書いてください</div>
            )}
 
-           <table className="w-full border-collapse border-2 border-black text-center">
-             <thead>
-               <tr>
-                 <th className="border border-black bg-slate-200 w-12 h-12 text-xl print:bg-slate-100 font-sans">
-                   {drillData.operator}
-                 </th>
-                 {drillData.cols.map((col, i) => (
-                   <th key={i} className="border border-black bg-slate-100 w-12 h-12 text-lg font-bold print:bg-white font-sans">
-                     {col}
+           <div className="overflow-x-auto pb-3 -mx-2 sm:mx-0 px-2 sm:px-0">
+             <table className="w-full border-collapse border-2 border-black text-center min-w-[340px]">
+               <thead>
+                 <tr>
+                   <th className="border border-black bg-slate-200 min-w-[28px] sm:min-w-[40px] h-8 sm:h-11 md:h-12 text-base sm:text-xl print:bg-slate-100 font-sans">
+                     {drillData.operator}
                    </th>
-                 ))}
-               </tr>
-             </thead>
-             <tbody>
-               {drillData.rows.map((row, i) => (
-                 <tr key={i}>
-                   <th className="border border-black bg-slate-100 h-12 text-lg font-bold print:bg-white font-sans">
-                     {row}
-                   </th>
-                   {drillData.cols.map((_, j) => (
-                     <td key={j} className="border border-black h-12"></td>
+                   {drillData.cols.map((col, i) => (
+                     <th key={i} className="border border-black bg-slate-100 min-w-[28px] sm:min-w-[40px] h-8 sm:h-11 md:h-12 text-xs sm:text-lg font-bold print:bg-white font-sans">
+                       {col}
+                     </th>
                    ))}
                  </tr>
-               ))}
-             </tbody>
-           </table>
-           
-           {/* Footer logo removed as requested */}
+               </thead>
+               <tbody>
+                 {drillData.rows.map((row, i) => (
+                   <tr key={i}>
+                     <th className="border border-black bg-slate-100 h-8 sm:h-11 md:h-12 text-xs sm:text-lg font-bold print:bg-white font-sans">
+                       {row}
+                     </th>
+                     {drillData.cols.map((_, j) => (
+                       <td key={j} className="border border-black h-8 sm:h-11 md:h-12"></td>
+                     ))}
+                   </tr>
+                 ))}
+               </tbody>
+             </table>
+           </div>
         </div>
       )}
     </div>

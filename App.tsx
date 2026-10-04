@@ -77,6 +77,17 @@ const App: React.FC = () => {
     }
   };
 
+  const handleCloseOtherTabs = (currentTabId: string) => {
+    const retained = tabs.filter(t => t.id === 'home' || t.id === currentTabId);
+    setTabs(retained);
+    setActiveTabId(currentTabId);
+  };
+
+  const handleCloseAllTabs = () => {
+    setTabs([{ id: 'home', tool: ToolType.HOME, label: 'ホーム' }]);
+    setActiveTabId('home');
+  };
+
   const handleReorderTabs = (newTabs: TabInfo[]) => {
     setTabs(newTabs);
   };
@@ -124,6 +135,8 @@ const App: React.FC = () => {
       onSwitchTab={setActiveTabId}
       onCloseTab={handleCloseTab}
       onReorderTabs={handleReorderTabs}
+      onCloseOtherTabs={handleCloseOtherTabs}
+      onCloseAllTabs={handleCloseAllTabs}
     >
       {renderContent()}
     </Layout>

@@ -121,7 +121,7 @@ const SimpleCalendar: React.FC = () => {
     
     // Empty slots for previous month
     for (let i = 0; i < firstDay; i++) {
-      days.push(<div key={`empty-${i}`} className="h-24 md:h-32 bg-slate-50 border-b border-r border-slate-100"></div>);
+      days.push(<div key={`empty-${i}`} className="h-16 sm:h-24 md:h-32 bg-slate-50 border-b border-r border-slate-100"></div>);
     }
 
     // Days
@@ -134,29 +134,29 @@ const SimpleCalendar: React.FC = () => {
         <div 
           key={d} 
           onClick={() => handleDayClick(d)}
-          className={`h-24 md:h-32 border-b border-r border-slate-100 p-2 cursor-pointer transition-colors relative group hover:bg-violet-50 ${isToday ? 'bg-indigo-50/50' : 'bg-white'}`}
+          className={`h-16 sm:h-24 md:h-32 border-b border-r border-slate-100 p-1 sm:p-2 cursor-pointer transition-colors relative group hover:bg-violet-50 overflow-hidden ${isToday ? 'bg-indigo-50/50' : 'bg-white'}`}
         >
           <div className="flex justify-between items-start">
-             <span className={`w-7 h-7 flex items-center justify-center rounded-full text-sm font-bold ${isToday ? 'bg-violet-500 text-white shadow-md' : 'text-slate-700'}`}>
+             <span className={`w-5 h-5 sm:w-7 sm:h-7 flex items-center justify-center rounded-full text-xs sm:text-sm font-bold ${isToday ? 'bg-violet-500 text-white shadow-md' : 'text-slate-700'}`}>
                {d}
              </span>
              {hasNote && (
                <span className="text-violet-400">
-                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" className="opacity-50"><path d="M16 2H8C4.691 2 2 4.691 2 8v13a1 1 0 0 0 1 1h13c3.309 0 6-2.691 6-6V8c0-3.309-2.691-6-6-6zm-2 13H8v-2h6v2zm2-4H8V9h8v2z"/></svg>
+                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" className="opacity-50"><path d="M16 2H8C4.691 2 2 4.691 2 8v13a1 1 0 0 0 1 1h13c3.309 0 6-2.691 6-6V8c0-3.309-2.691-6-6-6zm-2 13H8v-2h6v2zm2-4H8V9h8v2z"/></svg>
                </span>
              )}
           </div>
           
           {hasNote && (
-            <div className="mt-2 text-xs text-slate-500 line-clamp-3 md:line-clamp-4 font-yomogi leading-tight break-all">
+            <div className="mt-1 sm:mt-2 text-[10px] sm:text-xs text-slate-500 line-clamp-2 sm:line-clamp-3 md:line-clamp-4 font-yomogi leading-tight break-all">
               {events[dateKey]}
             </div>
           )}
 
           {/* Add icon on hover */}
           <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity">
-             <div className="bg-violet-100 text-violet-600 rounded-full p-2 shadow-sm">
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+             <div className="bg-violet-100 text-violet-600 rounded-full p-1.5 sm:p-2 shadow-sm">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
              </div>
           </div>
         </div>
@@ -183,26 +183,26 @@ const SimpleCalendar: React.FC = () => {
 
       <div className="bg-white rounded-3xl shadow-xl shadow-slate-200 border border-slate-100 overflow-hidden">
         {/* Header */}
-        <div className="bg-violet-50 p-6 flex items-center justify-between border-b border-violet-100">
+        <div className="bg-violet-50 p-4 sm:p-6 flex items-center justify-between border-b border-violet-100">
            <button 
              onClick={handlePrevMonth}
-             className="p-2 rounded-full hover:bg-violet-200 text-violet-600 transition-colors"
+             className="p-1.5 sm:p-2 rounded-full hover:bg-violet-200 text-violet-600 transition-colors"
            >
-             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
            </button>
            
-           <h3 className="text-2xl font-bold text-slate-700 flex items-baseline gap-2">
-             <span className="text-4xl text-violet-600 font-mono tracking-tighter">{currentDate.getFullYear()}</span>
-             <span className="text-sm text-slate-400 font-bold">YEAR</span>
-             <span className="text-4xl text-slate-800 font-mono tracking-tighter ml-2">{String(currentDate.getMonth() + 1).padStart(2, '0')}</span>
-             <span className="text-sm text-slate-400 font-bold">MONTH</span>
+           <h3 className="text-xl sm:text-2xl font-bold text-slate-700 flex items-baseline gap-1 sm:gap-2">
+             <span className="text-2xl sm:text-4xl text-violet-600 font-mono tracking-tighter">{currentDate.getFullYear()}</span>
+             <span className="text-[10px] sm:text-xs text-slate-400 font-bold">年</span>
+             <span className="text-2xl sm:text-4xl text-slate-800 font-mono tracking-tighter ml-1 sm:ml-2">{String(currentDate.getMonth() + 1).padStart(2, '0')}</span>
+             <span className="text-[10px] sm:text-xs text-slate-400 font-bold">月</span>
            </h3>
 
            <button 
              onClick={handleNextMonth}
-             className="p-2 rounded-full hover:bg-violet-200 text-violet-600 transition-colors"
+             className="p-1.5 sm:p-2 rounded-full hover:bg-violet-200 text-violet-600 transition-colors"
            >
-             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
            </button>
         </div>
 

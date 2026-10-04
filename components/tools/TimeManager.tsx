@@ -90,11 +90,11 @@ const Clock: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[300px] bg-white rounded-3xl p-10 shadow-lg border border-slate-100">
-      <div className="text-xl md:text-2xl text-slate-500 font-bold mb-6 bg-slate-50 px-8 py-2 rounded-full border border-slate-200">
+    <div className="flex flex-col items-center justify-center min-h-[260px] sm:min-h-[300px] bg-white rounded-3xl p-4 sm:p-8 md:p-10 shadow-lg border border-slate-100 max-w-full overflow-hidden">
+      <div className="text-sm sm:text-xl md:text-2xl text-slate-500 font-bold mb-4 sm:mb-6 bg-slate-50 px-4 sm:px-8 py-1.5 sm:py-2 rounded-full border border-slate-200 text-center">
         {formatDate(now)}
       </div>
-      <div className="text-6xl md:text-9xl font-bold text-slate-800 tracking-wider font-mono tabular-nums">
+      <div className="text-4xl sm:text-7xl md:text-8xl lg:text-9xl font-bold text-slate-800 tracking-wider font-mono tabular-nums text-center select-none">
         {formatTime(now)}
       </div>
     </div>
@@ -181,8 +181,8 @@ const Timer: React.FC = () => {
   const strokeDashoffset = 283 - (283 * progress) / 100;
 
   return (
-    <div className="flex flex-col items-center bg-white rounded-3xl p-8 shadow-lg border border-slate-100">
-       <div className="relative w-72 h-72 md:w-80 md:h-80 mb-8 flex items-center justify-center">
+    <div className="flex flex-col items-center bg-white rounded-3xl p-4 sm:p-8 shadow-lg border border-slate-100 max-w-full overflow-hidden">
+       <div className="relative w-56 h-56 sm:w-72 sm:h-72 md:w-80 md:h-80 mb-6 sm:mb-8 flex items-center justify-center">
          {/* Ring Background */}
          <div className="absolute inset-0 rounded-full border-[6px] border-slate-100"></div>
 
@@ -198,15 +198,15 @@ const Timer: React.FC = () => {
          
          <div className="z-10 text-center">
             {isRunning ? (
-                <div className="text-6xl md:text-7xl font-bold text-slate-800 font-mono tracking-tighter">
+                <div className="text-5xl sm:text-6xl md:text-7xl font-bold text-slate-800 font-mono tracking-tighter">
                     {formatTime(timeLeft)}
                 </div>
             ) : (
-                <div className="flex items-center justify-center gap-2">
-                   <div className="flex flex-col items-center bg-slate-50 rounded-xl p-2 border border-slate-200">
+                <div className="flex items-center justify-center gap-1.5 sm:gap-2">
+                   <div className="flex flex-col items-center bg-slate-50 rounded-xl p-1.5 sm:p-2 border border-slate-200">
                        <input 
                          type="number" 
-                         className="w-20 text-center text-4xl font-bold bg-transparent border-none focus:ring-0 text-slate-700 outline-none p-1"
+                         className="w-16 sm:w-20 text-center text-3xl sm:text-4xl font-bold bg-transparent border-none focus:ring-0 text-slate-700 outline-none p-0.5 sm:p-1"
                          value={Math.floor(timeLeft / 60)}
                          onChange={(e) => {
                              const min = Math.max(0, parseInt(e.target.value) || 0);
@@ -216,13 +216,13 @@ const Timer: React.FC = () => {
                              setTimeLeft(total);
                          }}
                        />
-                       <span className="text-[10px] font-bold text-slate-400">MIN</span>
+                       <span className="text-[9px] sm:text-[10px] font-bold text-slate-400">MIN</span>
                    </div>
-                   <span className="text-3xl font-bold text-slate-300 pb-4">:</span>
-                   <div className="flex flex-col items-center bg-slate-50 rounded-xl p-2 border border-slate-200">
+                   <span className="text-2xl sm:text-3xl font-bold text-slate-300 pb-3 sm:pb-4">:</span>
+                   <div className="flex flex-col items-center bg-slate-50 rounded-xl p-1.5 sm:p-2 border border-slate-200">
                        <input 
                          type="number" 
-                         className="w-20 text-center text-4xl font-bold bg-transparent border-none focus:ring-0 text-slate-700 outline-none p-1"
+                         className="w-16 sm:w-20 text-center text-3xl sm:text-4xl font-bold bg-transparent border-none focus:ring-0 text-slate-700 outline-none p-0.5 sm:p-1"
                          value={timeLeft % 60}
                          onChange={(e) => {
                              const sec = Math.max(0, Math.min(59, parseInt(e.target.value) || 0));
@@ -232,14 +232,14 @@ const Timer: React.FC = () => {
                              setTimeLeft(total);
                          }}
                        />
-                       <span className="text-[10px] font-bold text-slate-400">SEC</span>
+                       <span className="text-[9px] sm:text-[10px] font-bold text-slate-400">SEC</span>
                    </div>
                 </div>
             )}
          </div>
        </div>
 
-       <div className="flex gap-6 mb-10">
+       <div className="flex gap-4 sm:gap-6 mb-8 sm:mb-10">
           {!isRunning ? (
             <CircleButton 
                 onClick={startTimer}
@@ -261,8 +261,8 @@ const Timer: React.FC = () => {
           />
        </div>
 
-       <div className="flex flex-col gap-4 w-full max-w-md">
-         <div className="grid grid-cols-4 gap-2">
+       <div className="flex flex-col gap-3 sm:gap-4 w-full max-w-md">
+         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
            {[
                { label: '3分', val: 180 }, 
                { label: '5分', val: 300 }, 
@@ -272,13 +272,13 @@ const Timer: React.FC = () => {
               <button 
                   key={p.label}
                   onClick={() => setPreset(p.val)}
-                  className="py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-600 hover:bg-teal-50 hover:text-teal-600 hover:border-teal-200 transition-all text-sm font-bold shadow-sm"
+                  className="py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-600 hover:bg-teal-50 hover:text-teal-600 hover:border-teal-200 transition-all text-xs sm:text-sm font-bold shadow-sm"
               >
                   {p.label}
               </button>
            ))}
          </div>
-         <div className="grid grid-cols-4 gap-2">
+         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
            {[
                { label: '+10秒', val: 10 }, 
                { label: '+1分', val: 60 }, 

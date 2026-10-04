@@ -18,6 +18,8 @@ interface LayoutProps {
   onSwitchTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onReorderTabs: (tabs: TabInfo[]) => void;
+  onCloseOtherTabs?: (tabId: string) => void;
+  onCloseAllTabs?: () => void;
 }
 
 const BrandIcon: React.FC<{ size?: number, className?: string }> = ({ size = 24, className = "" }) => (
@@ -172,13 +174,21 @@ const Layout: React.FC<LayoutProps> = ({
   activeTabId,
   onSwitchTab,
   onCloseTab,
-  onReorderTabs
+  onReorderTabs,
+  onCloseOtherTabs,
+  onCloseAllTabs
 }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLicenseOpen, setIsLicenseOpen] = useState(false);
+  const [licenseTab, setLicenseTab] = useState<'app' | 'oss'>('app');
   
+  // Tab container auto-sizing & dropdown state
+  const [containerWidth, setContainerWidth] = useState<number>(0);
+  const [isTabMenuOpen, setIsTabMenuOpen] = useState(false);
+  const tabMenuRef = useRef<HTMLDivElement>(null);
+
   // DnD States
   const [draggingTabId, setDraggingTabId] = useState<string | null>(null);
   const [dragState, setDragState] = useState<{
@@ -191,6 +201,44 @@ const Layout: React.FC<LayoutProps> = ({
   } | null>(null);
 
   const tabsContainerRef = useRef<HTMLDivElement>(null);
+
+  // Measure tab container width for dynamic automatic tab scaling
+  useEffect(() => {
+    if (!tabsContainerRef.current) return;
+    const updateWidth = () => {
+      if (tabsContainerRef.current) {
+        setContainerWidth(tabsContainerRef.current.clientWidth);
+      }
+    };
+    updateWidth();
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setContainerWidth(entry.contentRect.width);
+      }
+    });
+    ro.observe(tabsContainerRef.current);
+    return () => ro.disconnect();
+  }, []);
+
+  // Close tab menu dropdown on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (tabMenuRef.current && !tabMenuRef.current.contains(e.target as Node)) {
+        setIsTabMenuOpen(false);
+      }
+    };
+    if (isTabMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [isTabMenuOpen]);
+
+  // Compute calculated width per tab
+  const tabWidth = useMemo(() => {
+    if (!containerWidth || tabs.length === 0) return 180;
+    const totalGap = Math.max(0, (tabs.length - 1) * 4);
+    return Math.max(28, (containerWidth - totalGap) / tabs.length);
+  }, [containerWidth, tabs.length]);
 
   // Responsive check
   useEffect(() => {
@@ -264,6 +312,10 @@ const Layout: React.FC<LayoutProps> = ({
         const draggingIndex = tabs.findIndex(t => t.id === draggingTabId);
         if (draggingIndex === -1) return;
 
+        const containerRect = tabsContainerRef.current.getBoundingClientRect();
+        // Constrain swap evaluation inside the tabs container
+        const evalX = Math.max(containerRect.left + 5, Math.min(containerRect.right - 5, e.clientX));
+
         const nodes = Array.from(tabsContainerRef.current.children) as HTMLElement[];
         let swapTargetIndex = -1;
         
@@ -272,7 +324,7 @@ const Layout: React.FC<LayoutProps> = ({
             const node = nodes[i];
             if (!node) continue;
             const rect = node.getBoundingClientRect();
-            if (e.clientX >= rect.left && e.clientX <= rect.right) {
+            if (evalX >= rect.left && evalX <= rect.right) {
                 swapTargetIndex = i;
                 break;
             }
@@ -301,10 +353,25 @@ const Layout: React.FC<LayoutProps> = ({
     const itemDef = NAV_ITEMS.find(i => i.id === tab.tool);
     const isDragging = draggingTabId === tab.id;
     
+    // Dynamic sizing modes based on available width per tab
+    const isUltraCompact = tabWidth < 46;
+    const isCompact = tabWidth >= 46 && tabWidth < 80;
+    const isMedium = tabWidth >= 80 && tabWidth < 130;
+
     let className = `
-      group relative flex items-center gap-2 px-4 py-2.5 rounded-t-lg text-sm font-bold transition-all w-44 shrink-0 h-full select-none
+      group relative flex items-center rounded-t-lg transition-all flex-1 min-w-0 max-w-[200px] shrink h-full select-none overflow-hidden
     `;
     
+    if (isUltraCompact) {
+      className += ` px-1 justify-center `;
+    } else if (isCompact) {
+      className += ` px-1.5 justify-between gap-1 `;
+    } else if (isMedium) {
+      className += ` px-2 justify-between gap-1.5 `;
+    } else {
+      className += ` px-2.5 sm:px-3 justify-between gap-2 `;
+    }
+
     if (isOverlay) {
         className += ` shadow-xl bg-white text-slate-800 ring-1 ring-slate-200 cursor-grabbing rounded-t-lg z-[9999]`;
     } else {
@@ -332,10 +399,19 @@ const Layout: React.FC<LayoutProps> = ({
         }
     }
 
+    // Clamp dragged overlay so it NEVER moves over the sidebar or outside tab bar
+    let clampedLeft = dragState ? dragState.initialLeft + (dragState.currentX - dragState.startX) : 0;
+    if (isOverlay && dragState && tabsContainerRef.current) {
+        const containerRect = tabsContainerRef.current.getBoundingClientRect();
+        const minLeft = containerRect.left;
+        const maxLeft = Math.max(minLeft, containerRect.right - dragState.width);
+        clampedLeft = Math.max(minLeft, Math.min(maxLeft, clampedLeft));
+    }
+
     const style: React.CSSProperties = isOverlay && dragState ? {
         position: 'fixed',
         top: `${dragState.top}px`, 
-        left: `${dragState.initialLeft + (dragState.currentX - dragState.startX)}px`,
+        left: `${clampedLeft}px`,
         width: `${dragState.width}px`,
         height: `${dragState.height}px`,
         zIndex: 9999, 
@@ -347,6 +423,7 @@ const Layout: React.FC<LayoutProps> = ({
     return (
       <div 
         key={isOverlay ? `overlay-${tab.id}` : tab.id}
+        title={tab.label}
         onPointerDown={!isOverlay ? (e) => handleTabPointerDown(e, tab.id) : undefined}
         onPointerMove={!isOverlay ? handleTabPointerMove : undefined}
         onPointerUp={!isOverlay ? handleTabPointerUp : undefined}
@@ -358,22 +435,38 @@ const Layout: React.FC<LayoutProps> = ({
           <div className="absolute top-0 inset-x-0 h-0.5 bg-indigo-500 rounded-t-full" />
         )}
 
-        <span className={`relative z-10 shrink-0 ${isActive || isOverlay ? itemDef?.color : 'text-slate-400'}`}>
-          {itemDef?.icon}
-        </span>
+        <div className={`flex items-center min-w-0 ${isUltraCompact ? 'justify-center' : 'gap-1.5 flex-1 overflow-hidden'}`}>
+          <span className={`relative z-10 shrink-0 transition-transform ${isActive || isOverlay ? itemDef?.color : 'text-slate-400 group-hover:scale-105'}`}>
+            {itemDef?.icon}
+          </span>
+          
+          {!isUltraCompact && (
+            <span 
+              className={`relative z-10 overflow-hidden text-ellipsis whitespace-nowrap pointer-events-none tracking-tight font-medium ${
+                isCompact ? 'text-[11px]' : isMedium ? 'text-xs' : 'text-xs sm:text-sm'
+              }`}
+            >
+              {tab.label}
+            </span>
+          )}
+        </div>
         
-        <span 
-          className="relative z-10 flex-1 overflow-hidden whitespace-nowrap pointer-events-none tracking-wide [mask-image:linear-gradient(to_right,black_85%,transparent_100%)]"
-        >
-          {tab.label}
-        </span>
-        
-        {!isHome && (
+        {!isHome && !isOverlay && (
           <button 
             onClick={(e) => { e.stopPropagation(); onCloseTab(tab.id); }}
-            className={`relative z-10 p-0.5 rounded-full hover:bg-slate-300 transition-colors flex items-center justify-center w-5 h-5 shrink-0 ${isActive || isOverlay ? 'text-slate-400 hover:text-red-500' : 'text-slate-400 opacity-0 group-hover:opacity-100'}`}
+            title={`${tab.label}を閉じる`}
+            className={`
+              relative z-10 rounded hover:bg-slate-300 transition-colors flex items-center justify-center shrink-0
+              ${isUltraCompact 
+                ? (isActive ? 'absolute top-1 right-1 w-3.5 h-3.5 bg-slate-200/90 text-slate-500 hover:text-red-500' : 'hidden group-hover:flex absolute top-1 right-1 w-3.5 h-3.5 bg-slate-200/90 text-slate-500 hover:text-red-500')
+                : isCompact
+                ? 'w-3.5 h-3.5 p-0 text-slate-400 hover:text-red-500'
+                : 'w-4 h-4 sm:w-5 sm:h-5 p-0.5 text-slate-400 hover:text-red-500'
+              }
+              ${isActive ? 'opacity-80 hover:opacity-100' : 'opacity-50 hover:opacity-100'}
+            `}
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width={isCompact || isUltraCompact ? "10" : "12"} height={isCompact || isUltraCompact ? "10" : "12"} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         )}
       </div>
@@ -503,10 +596,102 @@ const Layout: React.FC<LayoutProps> = ({
 
             <div 
               ref={tabsContainerRef}
-              className="flex-1 flex items-end gap-1 overflow-x-auto no-scrollbar pb-0 h-12"
+              className="flex-1 flex items-end gap-1 w-full min-w-0 overflow-hidden pb-0 h-12"
             >
               {tabs.map((tab) => renderTab(tab))}
             </div>
+
+            {/* Quick Tab Menu Dropdown (Tabs Overview & Batch Close) */}
+            {tabs.length > 1 && (
+              <div className="relative shrink-0 mb-1.5 ml-1.5 z-20" ref={tabMenuRef}>
+                <button
+                  onClick={() => setIsTabMenuOpen(!isTabMenuOpen)}
+                  title={`開いているタブ一覧 (${tabs.length}個)`}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    isTabMenuOpen 
+                      ? 'bg-indigo-600 text-white shadow-sm' 
+                      : 'bg-slate-200/80 text-slate-600 hover:bg-slate-300'
+                  }`}
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                  <span className="font-mono text-[11px] font-black">{tabs.length}</span>
+                </button>
+
+                {isTabMenuOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 z-[9999] animate-scale-up">
+                    <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-slate-100 mb-1.5">
+                      <span className="text-xs font-bold text-slate-700 flex items-center gap-1">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-indigo-600"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                        開いているタブ ({tabs.length})
+                      </span>
+                      {tabs.length > 2 && onCloseOtherTabs && (
+                        <button
+                          onClick={() => {
+                            onCloseOtherTabs(activeTabId);
+                            setIsTabMenuOpen(false);
+                          }}
+                          className="text-[11px] text-indigo-600 font-bold hover:underline cursor-pointer"
+                        >
+                          他を閉じる
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-60 overflow-y-auto space-y-0.5 no-scrollbar py-1">
+                      {tabs.map((t) => {
+                        const def = NAV_ITEMS.find(i => i.id === t.tool);
+                        const isCurrent = t.id === activeTabId;
+                        return (
+                          <div
+                            key={t.id}
+                            onClick={() => {
+                              onSwitchTab(t.id);
+                              setIsTabMenuOpen(false);
+                            }}
+                            className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors ${
+                              isCurrent 
+                                ? 'bg-indigo-50 text-indigo-700 font-bold' 
+                                : 'text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-1 truncate">
+                              <span className={`shrink-0 ${def?.color || 'text-slate-400'}`}>{def?.icon}</span>
+                              <span className="truncate">{t.label}</span>
+                            </div>
+                            {t.id !== 'home' && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onCloseTab(t.id);
+                                }}
+                                className="p-1 text-slate-400 hover:text-red-500 rounded transition-colors ml-1"
+                                title="タブを閉じる"
+                              >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {onCloseAllTabs && (
+                      <div className="pt-2 mt-1 border-t border-slate-100 flex justify-end">
+                        <button
+                          onClick={() => {
+                            onCloseAllTabs();
+                            setIsTabMenuOpen(false);
+                          }}
+                          className="text-xs text-red-500 hover:text-red-700 font-bold px-2 py-1 rounded hover:bg-red-50 transition-colors cursor-pointer"
+                        >
+                          すべて閉じる (ホームに戻る)
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
         </div>
 
         {draggingTabObj && dragState && createPortal(
@@ -515,7 +700,7 @@ const Layout: React.FC<LayoutProps> = ({
         )}
 
         <main className="flex-grow bg-slate-50 print:bg-white relative min-h-[calc(100vh-4rem)]">
-          <div className="p-4 md:p-8 max-w-5xl mx-auto w-full print:p-0 print:max-w-none">
+          <div className="p-2 sm:p-4 md:p-6 lg:p-8 max-w-7xl mx-auto w-full print:p-0 print:max-w-none min-w-0">
             {children}
           </div>
         </main>
@@ -536,11 +721,11 @@ const Layout: React.FC<LayoutProps> = ({
 
         {isLicenseOpen && (
           <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fade-in">
-            <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-lg w-full overflow-hidden animate-scale-up">
-              <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+            <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-xl w-full overflow-hidden animate-scale-up flex flex-col max-h-[85vh]">
+              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 shrink-0">
                 <h3 className="font-extrabold text-slate-800 text-base flex items-center gap-2">
                   <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-indigo-600"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-                  利用規約・ライセンス
+                  ライセンス情報
                 </h3>
                 <button 
                   onClick={() => setIsLicenseOpen(false)}
@@ -549,43 +734,164 @@ const Layout: React.FC<LayoutProps> = ({
                   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
               </div>
-              <div className="p-6 overflow-y-auto max-h-[70vh] text-slate-600 text-left text-sm leading-relaxed space-y-5 font-sans">
-                <div>
-                  <h4 className="font-extrabold text-slate-800 text-sm mb-1.5 flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-                    1. 利用許諾
-                  </h4>
-                  <p className="pl-3 text-slate-500">
-                    本ツールは、個人利用・商用利用を問わず、どなたでも無料で自由にご利用いただけます。
-                  </p>
-                </div>
-                
-                <div>
-                  <h4 className="font-extrabold text-slate-800 text-sm mb-1.5 flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-                    2. 生成物の扱い
-                  </h4>
-                  <p className="pl-3 text-slate-500">
-                    本ツールを使用して生成された成果物の権利は利用者に帰属します。成果物にクレジットやライセンス表記を記載するかどうかは任意（自由）です。
-                  </p>
-                </div>
 
-                <div>
-                  <h4 className="font-extrabold text-slate-800 text-sm mb-1.5 flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
-                    3. 再配布の制限
-                  </h4>
-                  <ul className="pl-3 space-y-1 list-disc list-inside text-slate-500">
-                    <li>本ツール自体（改変されたものを含む）を再配布する場合は、事前に開発者（<a href="https://ukpr-s.pages.dev" target="_blank" rel="noopener noreferrer" className="text-slate-500 hover:text-indigo-600 font-semibold underline decoration-slate-300 hover:decoration-indigo-500 transition-all">UKPR-S</a> & Ys-tecks）の許可が必要です。</li>
-                    <li>本ツール自体の商用目的での再配布は、いかなる場合も禁止します。</li>
-                  </ul>
-                </div>
-
-                <div className="pt-4 border-t border-slate-100 flex justify-between items-center text-xs font-mono font-bold text-slate-400">
-                  <span>著作権表示：© 2026 <a href="https://ukpr-s.pages.dev" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-indigo-600 underline transition-all">UKPR-S</a> & Ys-tecks</span>
-                </div>
+              {/* Tab Selector */}
+              <div className="flex border-b border-slate-100 px-6 pt-2 bg-slate-50/30 shrink-0">
+                <button
+                  onClick={() => setLicenseTab('app')}
+                  className={`pb-2.5 px-3 text-xs font-bold transition-all border-b-2 cursor-pointer ${
+                    licenseTab === 'app'
+                      ? 'border-indigo-600 text-indigo-600'
+                      : 'border-transparent text-slate-400 hover:text-slate-600'
+                  }`}
+                >
+                  利用規約・利用許諾
+                </button>
+                <button
+                  onClick={() => setLicenseTab('oss')}
+                  className={`pb-2.5 px-3 text-xs font-bold transition-all border-b-2 cursor-pointer ${
+                    licenseTab === 'oss'
+                      ? 'border-indigo-600 text-indigo-600'
+                      : 'border-transparent text-slate-400 hover:text-slate-600'
+                  }`}
+                >
+                  サードパーティOSSライセンス
+                </button>
               </div>
-              <div className="px-6 py-4 border-t border-slate-50 bg-slate-50/50 flex justify-end">
+
+              <div className="p-6 overflow-y-auto flex-1 text-slate-600 text-left text-sm leading-relaxed space-y-5 font-sans">
+                {licenseTab === 'app' ? (
+                  <>
+                    <div>
+                      <h4 className="font-extrabold text-slate-800 text-sm mb-1.5 flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                        1. 利用許諾
+                      </h4>
+                      <p className="pl-3 text-slate-500">
+                        本ツールは、個人利用・商用利用を問わず、どなたでも無料で自由にご利用いただけます。
+                      </p>
+                    </div>
+                    
+                    <div>
+                      <h4 className="font-extrabold text-slate-800 text-sm mb-1.5 flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                        2. 生成物の扱い
+                      </h4>
+                      <p className="pl-3 text-slate-500">
+                        本ツールを使用して生成された成果物の権利は利用者に帰属します。成果物にクレジットやライセンス表記を記載するかどうかは任意（自由）です。
+                      </p>
+                    </div>
+
+                    <div>
+                      <h4 className="font-extrabold text-slate-800 text-sm mb-1.5 flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                        3. 再配布の制限
+                      </h4>
+                      <ul className="pl-3 space-y-1 list-disc list-inside text-slate-500">
+                        <li>本ツール自体（改変されたものを含む）を再配布する場合は、事前に開発者（<a href="https://ukpr-s.pages.dev" target="_blank" rel="noopener noreferrer" className="text-slate-500 hover:text-indigo-600 font-semibold underline decoration-slate-300 hover:decoration-indigo-500 transition-all">UKPR-S</a> & Ys-tecks）の許可が必要です。</li>
+                        <li>本ツール自体の商用目的での再配布は、いかなる場合も禁止します。</li>
+                      </ul>
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-100 flex justify-between items-center text-xs font-mono font-bold text-slate-400">
+                      <span>著作権表示：© 2026 <a href="https://ukpr-s.pages.dev" target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-indigo-600 underline transition-all">UKPR-S</a> & Ys-tecks</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-4 text-xs">
+                    <p className="text-slate-500 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100">
+                      UKPR-S 便利ツールは、以下のオープンソースソフトウェア（OSS）およびフォントを活用して開発されています。各ライブラリの権利は各作者・コントリビューターに帰属します。
+                    </p>
+
+                    <div className="space-y-3">
+                      {/* PDF.js */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                        <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                          <span>pdfjs-dist (PDF.js)</span>
+                          <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px]">Apache-2.0</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mb-1">Copyright 2026 Mozilla and individual contributors</p>
+                        <p className="text-[11px] text-slate-400">Licensed under the Apache License, Version 2.0.</p>
+                      </div>
+
+                      {/* Tesseract.js */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                        <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                          <span>tesseract.js</span>
+                          <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px]">Apache-2.0</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mb-1">Copyright (c) 2026 Jerome Wu and contributors</p>
+                        <p className="text-[11px] text-slate-400">Licensed under the Apache License, Version 2.0.</p>
+                      </div>
+
+                      {/* PDF-Lib */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                        <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                          <span>pdf-lib</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px]">MIT</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">Copyright (c) 2019 Andrew Dillon</p>
+                      </div>
+
+                      {/* pdf-encrypt-lite */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                        <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                          <span>@pdfsmaller/pdf-encrypt-lite</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px]">MIT</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">Copyright (c) PDFSmaller</p>
+                      </div>
+
+                      {/* React & React DOM */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                        <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                          <span>React / React DOM</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px]">MIT</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">Copyright (c) Meta Platforms, Inc. and affiliates</p>
+                      </div>
+
+                      {/* Framer Motion */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                        <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                          <span>framer-motion</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px]">MIT</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">Copyright (c) 2018 Framer B.V.</p>
+                      </div>
+
+                      {/* Lucide */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                        <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                          <span>lucide-react</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px]">ISC</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">Copyright (c) Lucide Project Authors</p>
+                      </div>
+
+                      {/* jsPDF & JSZip & sql.js */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                        <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                          <span>jspdf, jszip, sql.js</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px]">MIT</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">Copyright (c) James Hall, Stuart Knightley, Alon Zakai and contributors</p>
+                      </div>
+
+                      {/* Google Fonts */}
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                        <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                          <span>Google Fonts (Zen Maru Gothic / Kiwi Maru / Yomogi)</span>
+                          <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-700 text-[10px]">OFL-1.1</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">SIL Open Font License 1.1</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-6 py-4 border-t border-slate-50 bg-slate-50/50 flex justify-end shrink-0">
                 <button 
                   onClick={() => setIsLicenseOpen(false)}
                   className="px-4 py-2 text-xs font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-xl transition-all shadow-md shadow-indigo-600/10 cursor-pointer"

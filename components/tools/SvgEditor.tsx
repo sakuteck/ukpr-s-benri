@@ -280,20 +280,20 @@ const SvgEditor: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  return (
-    <div className="animate-fade-in-up flex flex-col h-[calc(100vh-8rem)]">
+    return (
+    <div className="animate-fade-in-up flex flex-col min-h-[500px] h-[calc(100vh-10rem)] max-w-full">
       
       {/* Header & Tabs */}
-      <div className="flex items-center gap-2 mb-4 overflow-x-auto pb-2 shrink-0">
-         <h2 className="text-xl font-bold text-slate-700 mr-4 flex items-center gap-2 whitespace-nowrap">
+      <div className="flex items-center gap-2 mb-3 overflow-x-auto pb-1 shrink-0 no-scrollbar">
+         <h2 className="text-lg sm:text-xl font-bold text-slate-700 mr-2 sm:mr-4 flex items-center gap-2 whitespace-nowrap">
            <span className="text-amber-500"><Icons.Pen /></span>
            SVGエディター
          </h2>
-         <div className="flex gap-1 flex-1">
+         <div className="flex gap-1 flex-1 min-w-0">
            {docs.map(doc => (
              <div 
                key={doc.id}
-               className={`group flex items-center gap-2 px-3 py-2 rounded-t-lg border-b-2 transition-colors cursor-pointer min-w-[120px] max-w-[200px] ${
+               className={`group flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-t-lg border-b-2 transition-colors cursor-pointer min-w-[100px] max-w-[180px] ${
                  activeDocId === doc.id 
                  ? 'bg-white border-amber-500 text-slate-800 shadow-sm' 
                  : 'bg-slate-100 border-transparent text-slate-500 hover:bg-slate-200'
@@ -303,7 +303,7 @@ const SvgEditor: React.FC = () => {
                 <input 
                   value={doc.name}
                   onChange={(e) => renameDoc(doc.id, e.target.value)}
-                  className="bg-transparent border-none outline-none text-sm font-bold w-full cursor-pointer focus:cursor-text"
+                  className="bg-transparent border-none outline-none text-xs sm:text-sm font-bold w-full cursor-pointer focus:cursor-text truncate"
                   onClick={(e) => e.stopPropagation()} // Allow editing without switching logic interfering
                 />
                 <button 
@@ -316,7 +316,7 @@ const SvgEditor: React.FC = () => {
            ))}
            <button 
              onClick={addDoc}
-             className="px-2 py-2 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors"
+             className="px-2 py-1.5 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors shrink-0"
              title="新規キャンバス"
            >
              <Icons.Plus />
@@ -325,7 +325,7 @@ const SvgEditor: React.FC = () => {
       </div>
 
       {/* Toolbar */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-2 mb-4 flex flex-wrap items-center gap-4 shrink-0">
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-2 mb-3 flex flex-wrap items-center gap-2 sm:gap-4 shrink-0">
         {/* Tools */}
         <div className="flex bg-slate-100 rounded-lg p-1 gap-1">
            {(['select', 'rect', 'circle', 'pen'] as Tool[]).map(t => (

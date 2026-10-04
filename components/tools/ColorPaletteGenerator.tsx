@@ -57,37 +57,38 @@ const ColorPaletteGenerator: React.FC = () => {
         </p>
       </div>
 
-      <div className="flex flex-col md:flex-row gap-4 h-80 md:h-96 w-full mb-8">
+      <div className="flex flex-col md:flex-row gap-3 sm:gap-4 min-h-[460px] md:h-96 w-full mb-8">
         {palette.map((color, index) => (
           <div 
             key={index} 
-            className="flex-1 rounded-2xl shadow-lg relative group transition-all duration-300 flex flex-col justify-end p-4 overflow-hidden min-h-[100px]"
+            className="flex-1 rounded-2xl shadow-lg relative group transition-all duration-300 flex flex-col justify-end p-4 overflow-hidden min-h-[90px] md:min-h-0"
             style={{ backgroundColor: color.hex }}
           >
              {/* Hover overlay */}
              <div className="absolute inset-0 bg-black/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
              
              {/* Controls */}
-             <div className="relative z-10 flex flex-col items-center gap-4 opacity-0 group-hover:opacity-100 transition-all translate-y-4 group-hover:translate-y-0 mb-auto mt-auto">
+             <div className="relative z-10 flex flex-row md:flex-col items-center justify-center gap-3 sm:gap-4 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all translate-y-0 md:translate-y-4 md:group-hover:translate-y-0 mb-auto mt-auto py-2">
                <button 
                  onClick={() => copyToClipboard(color.hex)}
-                 className="text-white bg-black/20 backdrop-blur-md px-6 py-2 rounded-full font-bold hover:bg-black/40 transition-colors"
+                 className="text-white text-xs sm:text-sm bg-black/30 backdrop-blur-md px-4 sm:px-6 py-1.5 sm:py-2 rounded-full font-bold hover:bg-black/50 transition-colors shadow-sm"
                >
                  Copy
                </button>
                <button 
                  onClick={() => toggleLock(index)}
-                 className={`p-3 rounded-full backdrop-blur-md transition-colors ${color.locked ? 'bg-white/90 text-purple-600' : 'bg-black/20 text-white hover:bg-black/40'}`}
+                 className={`p-2 sm:p-3 rounded-full backdrop-blur-md transition-colors shadow-sm ${color.locked ? 'bg-white/95 text-purple-600' : 'bg-black/30 text-white hover:bg-black/50'}`}
+                 title={color.locked ? "固定解除" : "色を固定"}
                >
                  {color.locked ? (
-                   <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                   <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                  ) : (
-                   <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
+                   <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
                  )}
                </button>
              </div>
 
-             <h3 className="relative z-10 text-center font-mono font-bold text-white/90 text-xl tracking-wider uppercase drop-shadow-md bg-black/10 rounded-lg py-2 backdrop-blur-sm mx-2">
+             <h3 className="relative z-10 text-center font-mono font-bold text-white/95 text-lg sm:text-xl tracking-wider uppercase drop-shadow-md bg-black/20 rounded-lg py-1.5 sm:py-2 backdrop-blur-sm mx-1 sm:mx-2">
                {color.hex}
              </h3>
           </div>
