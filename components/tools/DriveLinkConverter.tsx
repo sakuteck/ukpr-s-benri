@@ -77,22 +77,22 @@ const DriveLinkConverter: React.FC = () => {
 
   return (
     <div className="animate-fade-in-up">
-       <div className="text-center mb-8">
-        <h2 className="text-3xl font-bold text-slate-800 mb-2 flex items-center justify-center gap-3">
+       <div className="text-center mb-6 sm:mb-8">
+        <h2 className="text-2xl sm:text-3xl font-bold text-slate-800 dark:text-slate-100 mb-2 flex items-center justify-center gap-3">
           Google Drive URL変換
-          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-blue-500"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-blue-500"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
         </h2>
-        <p className="text-slate-500">
+        <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400">
           共有リンクをコピーして貼り付けるだけ。<br/>
           Webサイトへの埋め込み用や、直接ダウンロード用のURLを生成します。
         </p>
       </div>
 
-      <div className="bg-white rounded-3xl p-6 md:p-8 shadow-xl shadow-slate-200 border border-slate-100">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 md:p-8 shadow-xl shadow-slate-200/70 dark:shadow-none border border-slate-100 dark:border-slate-800 transition-colors">
         
         {/* Step 1: Input */}
         <div className="mb-8">
-          <label className="block text-sm font-bold text-slate-700 mb-2">
+          <label className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-2">
             1. 元のGoogle Drive共有リンクを貼り付け
           </label>
           <div className="relative">
@@ -102,13 +102,13 @@ const DriveLinkConverter: React.FC = () => {
             <input
               type="text"
               placeholder="https://drive.google.com/file/d/..."
-              className="w-full p-4 pl-10 rounded-xl border-2 border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-500 focus:ring-4 focus:ring-blue-100 outline-none transition-all text-slate-700 placeholder:text-slate-400"
+              className="w-full p-3.5 sm:p-4 pl-10 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 dark:focus:ring-blue-900/40 outline-none transition-all text-slate-700 dark:text-slate-100 placeholder:text-slate-400 text-sm sm:text-base"
               value={inputUrl}
               onChange={(e) => setInputUrl(e.target.value)}
             />
           </div>
           {!fileId && inputUrl.length > 10 && (
-             <p className="text-red-500 text-sm mt-2 flex items-center gap-1">
+             <p className="text-red-500 dark:text-red-400 text-sm mt-2 flex items-center gap-1">
                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
                有効なファイルIDが見つかりません。リンクを確認してください。
              </p>
@@ -117,33 +117,33 @@ const DriveLinkConverter: React.FC = () => {
 
         {/* Step 2: Mode Selection */}
         <div className={`transition-all duration-300 ${!fileId ? 'opacity-50 grayscale pointer-events-none' : ''}`}>
-           <label className="block text-sm font-bold text-slate-700 mb-4">
+           <label className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-4">
             2. 変換モードを選択
           </label>
           
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-8">
             {Object.values(DriveMode).map((m) => (
               <button
                 key={m}
                 onClick={() => setMode(m)}
                 className={`text-left p-4 rounded-xl border-2 transition-all flex flex-col gap-2 ${
                   mode === m 
-                  ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-200' 
-                  : 'border-slate-200 hover:border-blue-300 hover:bg-slate-50'
+                  ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 ring-2 ring-blue-200 dark:ring-blue-900/60' 
+                  : 'border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                 }`}
               >
                 <div className="flex items-center gap-2">
-                   <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${mode === m ? 'border-blue-500' : 'border-slate-300'}`}>
+                   <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${mode === m ? 'border-blue-500' : 'border-slate-300 dark:border-slate-600'}`}>
                       {mode === m && <div className="w-2 h-2 rounded-full bg-blue-500" />}
                    </div>
-                   <span className={`font-bold ${mode === m ? 'text-blue-700' : 'text-slate-600'}`}>
+                   <span className={`font-bold text-sm sm:text-base ${mode === m ? 'text-blue-700 dark:text-blue-300' : 'text-slate-600 dark:text-slate-200'}`}>
                       {m === DriveMode.PREVIEW && '埋め込み (Preview)'}
                       {m === DriveMode.DOWNLOAD && '直接ダウンロード (Direct)'}
                       {m === DriveMode.VIEW && '標準ビュー (View)'}
                       {m === DriveMode.VIDEO && '動画埋め込み (Video)'}
                    </span>
                 </div>
-                <p className="text-xs text-slate-500 pl-6 leading-relaxed">
+                <p className="text-xs text-slate-500 dark:text-slate-400 pl-6 leading-relaxed">
                   {getModeDescription(m)}
                 </p>
               </button>
@@ -151,18 +151,18 @@ const DriveLinkConverter: React.FC = () => {
           </div>
 
           {/* Step 3: Result */}
-          <div className="bg-slate-900 rounded-2xl p-6 relative overflow-hidden">
-             <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
+          <div className="bg-slate-900 dark:bg-slate-950 border border-slate-800 rounded-2xl p-4 sm:p-6 relative overflow-hidden">
+             <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between">
                 <div className="w-full overflow-hidden">
                   <p className="text-xs text-slate-400 mb-1 font-mono">GENERATED URL</p>
-                  <p className="text-blue-300 font-mono text-sm truncate bg-slate-800/50 p-2 rounded border border-slate-700">
+                  <p className="text-blue-300 font-mono text-xs sm:text-sm truncate bg-slate-800/70 p-2.5 rounded border border-slate-700">
                     {generatedUrl || 'Waiting for input...'}
                   </p>
                 </div>
                 <button
                   onClick={handleCopy}
                   disabled={!generatedUrl}
-                  className={`shrink-0 flex items-center gap-2 px-6 py-3 rounded-xl font-bold transition-all transform active:scale-95 ${
+                  className={`shrink-0 flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold transition-all transform active:scale-95 ${
                     copied 
                     ? 'bg-green-500 text-white shadow-lg shadow-green-500/30' 
                     : 'bg-white text-slate-900 hover:bg-blue-50'
@@ -186,10 +186,10 @@ const DriveLinkConverter: React.FC = () => {
           {/* Step 4: Live Preview */}
           {generatedUrl && (mode === DriveMode.PREVIEW || mode === DriveMode.VIDEO) && (
             <div className="mt-8">
-               <label className="block text-sm font-bold text-slate-700 mb-2">
+               <label className="block text-sm font-bold text-slate-700 dark:text-slate-200 mb-2">
                 埋め込みプレビュー (iframe)
               </label>
-              <div className="w-full aspect-video bg-slate-100 rounded-xl overflow-hidden border border-slate-200 relative">
+              <div className="w-full aspect-video bg-slate-100 dark:bg-slate-800 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 relative">
                 <div className="absolute inset-0 flex items-center justify-center text-slate-400 text-sm">
                    Loading preview...
                 </div>

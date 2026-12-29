@@ -1,0 +1,2018 @@
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import {
+  FileUp,
+  Play,
+  Pause,
+  Square,
+  SkipBack,
+  Repeat,
+  Volume2,
+  VolumeX,
+  ZoomIn,
+  ZoomOut,
+  Music,
+  ChevronLeft,
+  ChevronRight,
+  Sliders,
+  Eye,
+  EyeOff,
+  RotateCcw,
+  Piano,
+} from 'lucide-react';
+import {
+  ParsedPianoMidi,
+  MidiNote,
+  parseMidiBuffer,
+  createDemoMidi,
+  isBlackKey,
+  midiNumberToName,
+  TRACK_COLORS,
+} from '../../utils/midiPianoParser';
+import { ConcertGrandPianoEngine, PianoVoicing } from '../../utils/pianoAudioEngine';
+
+type ViewMode = 'roll' | 'waterfall';
+type RangeMode = 'auto' | 'full88';
+
+interface SchedulerEvent {
+  timeSec: number;
+  kind: 'note_on' | 'note_off' | 'cc';
+  track: number;
+  channel: number;
+  midi: number;
+  velocity: number;
+  controller: number;
+  value: number;
+  isDrum: boolean;
+}
+
+function formatTimeMMSS(sec: number): string {
+  const safe = Math.max(0, sec);
+  const mins = Math.floor(safe / 60);
+  const secs = Math.floor(safe % 60);
+  const tenths = Math.floor((safe * 10) % 10);
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+}
+
+function computeWhiteKeySpan(minMidi: number, maxMidi: number): { firstWhite: number; whiteCount: number } {
+  let count = 0;
+  for (let m = minMidi; m <= maxMidi; m++) {
+    if (!isBlackKey(m)) count++;
+  }
+  return { firstWhite: minMidi, whiteCount: Math.max(1, count) };
+}
+
+/**
+ * Computes exact horizontal X fraction [0..1] for each MIDI key on a grand piano keyboard
+ * across [rangeMin..rangeMax]. Used by both Waterfall view and Bottom Interactive Keyboard.
+ */
+function buildKeyboardLayout(rangeMin: number, rangeMax: number) {
+  const { whiteCount } = computeWhiteKeySpan(rangeMin, rangeMax);
+  const whiteW = 1 / whiteCount;
+  const blackW = whiteW * 0.62;
+
+  const rects: Record<number, { x: number; w: number; isBlack: boolean }> = {};
+  let whiteIdx = 0;
+
+  for (let m = rangeMin; m <= rangeMax; m++) {
+    const black = isBlackKey(m);
+    if (!black) {
+      rects[m] = { x: whiteIdx * whiteW, w: whiteW, isBlack: false };
+      whiteIdx++;
+    } else {
+      // Position black key centered slightly realistically on boundary before next white key
+      const pc = ((m % 12) + 12) % 12;
+      let offsetRatio = 0;
+      if (pc === 1 || pc === 6) offsetRatio = -0.05; // C#, F# slightly left
+      else if (pc === 3 || pc === 10) offsetRatio = 0.05; // D#, A# slightly right
+      const cx = whiteIdx * whiteW + whiteW * offsetRatio;
+      rects[m] = { x: cx - blackW / 2, w: blackW, isBlack: true };
+    }
+  }
+
+  return { rects, whiteCount, whiteW, blackW };
+}
+
+const MidiPianoPlayer: React.FC = () => {
+  const [midiData, setMidiData] = useState<ParsedPianoMidi | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [isAudioLoading, setIsAudioLoading] = useState(false);
+  const [sampleLoadPercent, setSampleLoadPercent] = useState<number>(100);
+
+  // Studio Settings
+  const [viewMode, setViewMode] = useState<ViewMode>('roll');
+  const [rangeMode, setRangeMode] = useState<RangeMode>('auto');
+  const [voicing, setVoicing] = useState<PianoVoicing>('concert');
+  const [volume, setVolume] = useState(0.86);
+  const [isMuted, setIsMuted] = useState(false);
+  const [reverb, setReverb] = useState(0.35);
+  const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
+  const [isLoop, setIsLoop] = useState(false);
+  const [autoFollow, setAutoFollow] = useState(true);
+  const [excludeDrums, setExcludeDrums] = useState(true);
+  const [hiddenTracks, setHiddenTracks] = useState<Set<number>>(new Set());
+
+  // Zoom & Scroll States (Piano Roll)
+  const [pixelsPerSec, setPixelsPerSec] = useState(125); // horizontal zoom
+  const [rowHeight, setRowHeight] = useState(14); // vertical lane height
+  const [waterfallWindowSec, setWaterfallWindowSec] = useState(2.8);
+
+  // Playback State
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [uiTimeSec, setUiTimeSec] = useState(0);
+  const [hoveredKeyLabel, setHoveredKeyLabel] = useState<string>('C4');
+
+  // Interactive manual key presses (from mouse/touch)
+  const manualActiveKeysRef = useRef<Set<number>>(new Set());
+  const pointerPressedMidiRef = useRef<number | null>(null);
+
+  // Audio Engine + Lookahead Scheduler Refs
+  const engineRef = useRef<ConcertGrandPianoEngine | null>(null);
+  const isPlayingRef = useRef(false);
+  const playTimeRef = useRef(0);
+  const baseAudioTimeRef = useRef(0);
+  const baseSongTimeRef = useRef(0);
+  const speedRef = useRef(1.0);
+  const loopRef = useRef(false);
+  const schedulerIntervalRef = useRef<number | null>(null);
+  const eventCursorRef = useRef(0);
+  const rafRef = useRef<number | null>(null);
+  const viewScrollXRef = useRef(0);
+  const viewScrollYRef = useRef(0);
+  const userScrolledManuallyRef = useRef(false);
+  const lastUiSyncRef = useRef(0);
+  const isScrubbingRef = useRef(false);
+
+  // Canvas & LCD DOM Refs (60fps updates without React re-render overhead)
+  const mainCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const leftKeysCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rulerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bottomKeysCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lcdBarRef = useRef<HTMLSpanElement | null>(null);
+  const lcdTimeRef = useRef<HTMLSpanElement | null>(null);
+  const lcdBpmRef = useRef<HTMLSpanElement | null>(null);
+  const lcdPedalRef = useRef<HTMLSpanElement | null>(null);
+  const timelineInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Derived active note range (either auto-fitted to song with clean C..B octave padding, or full 88-key A0..C8)
+  const noteRange = useMemo(() => {
+    if (!midiData || rangeMode === 'full88') {
+      return { minMidi: 21, maxMidi: 108 };
+    }
+    // Pad smoothly to full octave edges (e.g. C below minMidi .. B above maxMidi) with minimum 3 octaves
+    let minOct = Math.max(21, Math.floor(midiData.minMidi / 12) * 12);
+    let maxOct = Math.min(108, Math.ceil((midiData.maxMidi + 1) / 12) * 12 - 1);
+    while (maxOct - minOct < 35) {
+      if (minOct > 21) minOct = Math.max(21, minOct - 12);
+      if (maxOct < 108 && maxOct - minOct < 35) maxOct = Math.min(108, maxOct + 12);
+      if (minOct === 21 && maxOct === 108) break;
+    }
+    return { minMidi: Math.max(21, minOct), maxMidi: Math.min(108, maxOct) };
+  }, [midiData, rangeMode]);
+
+  const trackColorMap = useMemo(() => {
+    const map = new Map<number, string>();
+    if (midiData) {
+      midiData.tracks.forEach((t, idx) => {
+        map.set(t.index, t.color || TRACK_COLORS[idx % TRACK_COLORS.length]);
+      });
+    }
+    return map;
+  }, [midiData]);
+
+  const filteredNotes = useMemo<MidiNote[]>(() => {
+    if (!midiData) return [];
+    return midiData.notes.filter((n) => {
+      if (excludeDrums && n.isDrum) return false;
+      if (hiddenTracks.has(n.track)) return false;
+      return true;
+    });
+  }, [midiData, excludeDrums, hiddenTracks]);
+
+  const schedulerEvents = useMemo<SchedulerEvent[]>(() => {
+    if (!midiData) return [];
+    const evs: SchedulerEvent[] = [];
+
+    for (const n of filteredNotes) {
+      evs.push({
+        timeSec: n.startSec,
+        kind: 'note_on',
+        track: n.track,
+        channel: n.channel,
+        midi: n.midi,
+        velocity: n.velocity,
+        controller: 0,
+        value: 0,
+        isDrum: n.isDrum,
+      });
+      evs.push({
+        timeSec: n.endSec,
+        kind: 'note_off',
+        track: n.track,
+        channel: n.channel,
+        midi: n.midi,
+        velocity: 0,
+        controller: 0,
+        value: 0,
+        isDrum: n.isDrum,
+      });
+    }
+
+    for (const cc of midiData.pedalEvents) {
+      if (excludeDrums && cc.channel === 9) continue;
+      if (hiddenTracks.has(cc.track)) continue;
+      evs.push({
+        timeSec: cc.timeSec,
+        kind: 'cc',
+        track: cc.track,
+        channel: cc.channel,
+        midi: 0,
+        velocity: 0,
+        controller: cc.controller,
+        value: cc.value,
+        isDrum: false,
+      });
+    }
+
+    const orderVal = { cc: 0, note_off: 1, note_on: 2 };
+    evs.sort((a, b) => {
+      if (a.timeSec !== b.timeSec) return a.timeSec - b.timeSec;
+      return orderVal[a.kind] - orderVal[b.kind];
+    });
+
+    return evs;
+  }, [midiData, filteredNotes, excludeDrums, hiddenTracks]);
+
+  const hasDrumNotes = useMemo(() => {
+    return midiData ? midiData.notes.some((n) => n.isDrum) : false;
+  }, [midiData]);
+
+  // Keep refs synced with state
+  useEffect(() => {
+    speedRef.current = playbackSpeed;
+    if (isPlayingRef.current && engineRef.current) {
+      const ctxTime = engineRef.current.getCurrentTime();
+      const curSong = getExactCurrentSongTime();
+      baseSongTimeRef.current = curSong;
+      baseAudioTimeRef.current = ctxTime;
+    }
+  }, [playbackSpeed]);
+
+  useEffect(() => {
+    loopRef.current = isLoop;
+  }, [isLoop]);
+
+  useEffect(() => {
+    if (!engineRef.current) {
+      engineRef.current = new ConcertGrandPianoEngine();
+    }
+    engineRef.current.setVolume(isMuted ? 0 : volume);
+  }, [volume, isMuted]);
+
+  useEffect(() => {
+    engineRef.current?.setReverbAmount(reverb);
+  }, [reverb]);
+
+  useEffect(() => {
+    engineRef.current?.setVoicing(voicing);
+  }, [voicing]);
+
+  const getExactCurrentSongTime = useCallback((): number => {
+    if (!isPlayingRef.current || !engineRef.current) {
+      return playTimeRef.current;
+    }
+    const ctxTime = engineRef.current.getCurrentTime();
+    const elapsed = (ctxTime - baseAudioTimeRef.current) * speedRef.current;
+    return Math.max(0, baseSongTimeRef.current + elapsed);
+  }, []);
+
+  const ensureAudioInitialized = useCallback(async (notesSubset?: MidiNote[]) => {
+    if (!engineRef.current) {
+      engineRef.current = new ConcertGrandPianoEngine();
+    }
+    const needShowLoader = !engineRef.current.isLoaded();
+    if (needShowLoader) {
+      setIsAudioLoading(true);
+      setSampleLoadPercent(0);
+    }
+    try {
+      const uniqueMidis = notesSubset
+        ? Array.from(new Set(notesSubset.map((n) => n.midi)))
+        : undefined;
+      await engineRef.current.ensureReady(uniqueMidis, ({ loaded, total }) => {
+        if (total > 0) {
+          setSampleLoadPercent(Math.min(100, Math.round((loaded / total) * 100)));
+        }
+      });
+      engineRef.current.setVolume(isMuted ? 0 : volume);
+      engineRef.current.setReverbAmount(reverb);
+      engineRef.current.setVoicing(voicing);
+    } finally {
+      setIsAudioLoading(false);
+    }
+  }, [isMuted, volume, reverb, voicing]);
+
+  const stopScheduler = useCallback(() => {
+    if (schedulerIntervalRef.current !== null) {
+      window.clearInterval(schedulerIntervalRef.current);
+      schedulerIntervalRef.current = null;
+    }
+    isPlayingRef.current = false;
+    setIsPlaying(false);
+    engineRef.current?.allNotesOff();
+  }, []);
+
+  const restorePedalsAtTime = useCallback(
+    (songTime: number) => {
+      if (!midiData || !engineRef.current) return;
+      const latest64 = new Map<number, number>();
+      const latest67 = new Map<number, number>();
+      for (const cc of midiData.pedalEvents) {
+        if (cc.timeSec > songTime) break;
+        if (excludeDrums && cc.channel === 9) continue;
+        if (hiddenTracks.has(cc.track)) continue;
+        if (cc.controller === 64) latest64.set(cc.channel, cc.value);
+        if (cc.controller === 67) latest67.set(cc.channel, cc.value);
+      }
+      for (const [ch, val] of latest64.entries()) {
+        engineRef.current.setControlChange(64, val, ch);
+      }
+      for (const [ch, val] of latest67.entries()) {
+        engineRef.current.setControlChange(67, val, ch);
+      }
+    },
+    [midiData, excludeDrums, hiddenTracks]
+  );
+
+  const seekToTime = useCallback(
+    (targetSec: number, preservePlayback = true) => {
+      if (!midiData) return;
+      const clamped = Math.max(0, Math.min(midiData.durationSec, targetSec));
+      playTimeRef.current = clamped;
+      setUiTimeSec(clamped);
+
+      if (timelineInputRef.current) {
+        timelineInputRef.current.value = clamped.toString();
+      }
+
+      // Advance cursor binary-search style
+      let lo = 0;
+      let hi = schedulerEvents.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (schedulerEvents[mid].timeSec < clamped - 0.005) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      eventCursorRef.current = lo;
+
+      if (isPlayingRef.current && engineRef.current) {
+        engineRef.current.allNotesOff();
+        if (preservePlayback) {
+          const nowAudio = engineRef.current.getCurrentTime();
+          baseSongTimeRef.current = clamped;
+          baseAudioTimeRef.current = nowAudio + 0.025;
+          restorePedalsAtTime(clamped);
+        }
+      }
+
+      // Reset manual scroll lock if user explicitly seeks via ruler/transport
+      userScrolledManuallyRef.current = false;
+    },
+    [midiData, schedulerEvents, restorePedalsAtTime]
+  );
+
+  const startPlayback = useCallback(async () => {
+    if (!midiData) return;
+    await ensureAudioInitialized(filteredNotes);
+    if (!engineRef.current) return;
+
+    let startFrom = playTimeRef.current;
+    if (startFrom >= midiData.durationSec - 0.05) {
+      startFrom = 0;
+      playTimeRef.current = 0;
+    }
+
+    // Binary search cursor
+    let lo = 0;
+    let hi = schedulerEvents.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (schedulerEvents[mid].timeSec < startFrom - 0.005) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    eventCursorRef.current = lo;
+
+    const nowAudio = engineRef.current.getCurrentTime();
+    baseSongTimeRef.current = startFrom;
+    baseAudioTimeRef.current = nowAudio + 0.045;
+    isPlayingRef.current = true;
+    setIsPlaying(true);
+    userScrolledManuallyRef.current = false;
+
+    restorePedalsAtTime(startFrom);
+
+    if (schedulerIntervalRef.current !== null) {
+      window.clearInterval(schedulerIntervalRef.current);
+    }
+
+    const LOOKAHEAD_SEC = 0.14;
+    schedulerIntervalRef.current = window.setInterval(() => {
+      if (!isPlayingRef.current || !engineRef.current || !midiData) return;
+
+      const ctxNow = engineRef.current.getCurrentTime();
+      const curSong = Math.max(
+        0,
+        baseSongTimeRef.current + (ctxNow - baseAudioTimeRef.current) * speedRef.current
+      );
+      const scheduleUntilSong = curSong + LOOKAHEAD_SEC * speedRef.current;
+
+      let cursor = eventCursorRef.current;
+      while (cursor < schedulerEvents.length && schedulerEvents[cursor].timeSec <= scheduleUntilSong) {
+        const ev = schedulerEvents[cursor];
+        const targetAudioTime =
+          baseAudioTimeRef.current + (ev.timeSec - baseSongTimeRef.current) / speedRef.current;
+
+        if (ev.kind === 'note_on') {
+          engineRef.current.noteOn(ev.midi, ev.velocity, ev.channel, targetAudioTime);
+        } else if (ev.kind === 'note_off') {
+          engineRef.current.noteOff(ev.midi, ev.channel, targetAudioTime);
+        } else if (ev.kind === 'cc') {
+          engineRef.current.setControlChange(ev.controller, ev.value, ev.channel, targetAudioTime);
+        }
+        cursor++;
+      }
+      eventCursorRef.current = cursor;
+
+      // End of piece handling (wait small 0.25s tail after last note ends)
+      if (curSong >= midiData.durationSec + 0.25) {
+        if (loopRef.current) {
+          engineRef.current.allNotesOff();
+          baseSongTimeRef.current = 0;
+          baseAudioTimeRef.current = ctxNow + 0.05;
+          eventCursorRef.current = 0;
+          playTimeRef.current = 0;
+          restorePedalsAtTime(0);
+        } else {
+          stopScheduler();
+          playTimeRef.current = 0;
+          setUiTimeSec(0);
+          if (timelineInputRef.current) timelineInputRef.current.value = '0';
+        }
+      }
+    }, 24);
+  }, [midiData, filteredNotes, schedulerEvents, ensureAudioInitialized, restorePedalsAtTime, stopScheduler]);
+
+  const pausePlayback = useCallback(() => {
+    const current = getExactCurrentSongTime();
+    playTimeRef.current = current;
+    setUiTimeSec(current);
+    stopScheduler();
+  }, [getExactCurrentSongTime, stopScheduler]);
+
+  const stopPlayback = useCallback(() => {
+    stopScheduler();
+    playTimeRef.current = 0;
+    setUiTimeSec(0);
+    userScrolledManuallyRef.current = false;
+    if (timelineInputRef.current) timelineInputRef.current.value = '0';
+  }, [stopScheduler]);
+
+  // Step 1 bar back / forward
+  const stepBar = useCallback(
+    (dir: -1 | 1) => {
+      if (!midiData || midiData.barMarkers.length === 0) return;
+      const cur = getExactCurrentSongTime();
+      const barsOnly = midiData.barMarkers.filter((m) => m.isBarStart);
+      if (barsOnly.length === 0) return;
+
+      let targetBarIdx = 0;
+      for (let i = 0; i < barsOnly.length; i++) {
+        if (barsOnly[i].timeSec <= cur + 0.08) {
+          targetBarIdx = i;
+        } else {
+          break;
+        }
+      }
+
+      if (dir === -1) {
+        // If >0.35s into current bar, rewind to start of current bar; otherwise previous bar
+        if (cur - barsOnly[targetBarIdx].timeSec > 0.35) {
+          seekToTime(barsOnly[targetBarIdx].timeSec);
+        } else {
+          seekToTime(barsOnly[Math.max(0, targetBarIdx - 1)].timeSec);
+        }
+      } else {
+        seekToTime(barsOnly[Math.min(barsOnly.length - 1, targetBarIdx + 1)].timeSec);
+      }
+    },
+    [midiData, getExactCurrentSongTime, seekToTime]
+  );
+
+  // Load MIDI File or Demo
+  const loadMidiBuffer = useCallback(
+    async (buffer: ArrayBuffer, name: string) => {
+      stopPlayback();
+      setErrorMsg(null);
+      try {
+        const parsed = parseMidiBuffer(buffer, name);
+        if (parsed.notes.length === 0) {
+          setErrorMsg('このMIDIファイルにはノート（音符）データが含まれていませんでした。');
+          return;
+        }
+        setMidiData(parsed);
+        setHiddenTracks(new Set());
+        setExcludeDrums(true);
+        playTimeRef.current = 0;
+        setUiTimeSec(0);
+        viewScrollXRef.current = 0;
+        userScrolledManuallyRef.current = false;
+
+        // Default rowHeight smoothly fits the song pitch range into the canvas
+        const span = Math.max(24, parsed.maxMidi - parsed.minMidi + 8);
+        setRowHeight(span > 52 ? 11 : span > 36 ? 13 : 16);
+
+        // Pre-warm audio zones seamlessly on background microtask
+        setTimeout(() => {
+          ensureAudioInitialized(parsed.notes);
+        }, 40);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? `MIDI読み込みエラー: ${err.message}`
+            : 'MIDIファイルの解析に失敗しました。'
+        );
+      }
+    },
+    [stopPlayback, ensureAudioInitialized]
+  );
+
+  const handleFileSelected = async (file: File) => {
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.mid') && !lower.endsWith('.midi') && file.type !== 'audio/midi') {
+      setErrorMsg('MIDIファイル (.mid または .midi) を選択してください。');
+      return;
+    }
+    const buffer = await file.arrayBuffer();
+    await loadMidiBuffer(buffer, file.name);
+  };
+
+  const handleLoadDemo = async (preset: 'prelude' | 'ballad') => {
+    stopPlayback();
+    setErrorMsg(null);
+    const parsed = createDemoMidi(preset);
+    setMidiData(parsed);
+    setHiddenTracks(new Set());
+    setExcludeDrums(true);
+    playTimeRef.current = 0;
+    setUiTimeSec(0);
+    viewScrollXRef.current = 0;
+    userScrolledManuallyRef.current = false;
+    setRowHeight(14);
+    await ensureAudioInitialized(parsed.notes);
+  };
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      if (schedulerIntervalRef.current !== null) {
+        window.clearInterval(schedulerIntervalRef.current);
+      }
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+      engineRef.current?.dispose();
+    };
+  }, []);
+
+  // Spacebar Play/Pause shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!midiData) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (isPlayingRef.current) pausePlayback();
+        else startPlayback();
+      } else if (e.code === 'Home') {
+        e.preventDefault();
+        seekToTime(0);
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        stepBar(-1);
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        stepBar(1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [midiData, startPlayback, pausePlayback, seekToTime, stepBar]);
+
+  // Center vertical scroll around middle of song's range when range/rowHeight loads
+  useEffect(() => {
+    if (!midiData || !mainCanvasRef.current) return;
+    const totalKeys = noteRange.maxMidi - noteRange.minMidi + 1;
+    const totalH = totalKeys * rowHeight;
+    const viewH = mainCanvasRef.current.clientHeight || 380;
+    const songCenterMidi = (midiData.minMidi + midiData.maxMidi) / 2;
+    const centerIndexFromTop = noteRange.maxMidi - songCenterMidi;
+    const targetY = centerIndexFromTop * rowHeight - viewH / 2;
+    viewScrollYRef.current = Math.max(0, Math.min(Math.max(0, totalH - viewH), targetY));
+  }, [midiData, noteRange, rowHeight]);
+
+  // =========================================================================
+  // 60FPS CANVAS RENDERING ENGINE (Piano Roll + Keys + Ruler + Bottom Grand)
+  // =========================================================================
+  useEffect(() => {
+    if (!midiData) return;
+
+    const keyboardLayout = buildKeyboardLayout(noteRange.minMidi, noteRange.maxMidi);
+
+    const resizeCanvasToDisplay = (canvas: HTMLCanvasElement | null) => {
+      if (!canvas) return null;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      const targetW = Math.max(1, Math.round(rect.width * dpr));
+      const targetH = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      return { ctx, width: rect.width, height: rect.height };
+    };
+
+    const drawRoundedRect = (
+      ctx: CanvasRenderingContext2D,
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      r: number
+    ) => {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.lineTo(x + w - radius, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+      ctx.lineTo(x + w, y + h - radius);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+      ctx.lineTo(x + radius, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+      ctx.lineTo(x, y + radius);
+      ctx.quadraticCurveTo(x, y, x + radius, y);
+      ctx.closePath();
+    };
+
+    const renderFrame = (nowMs: number) => {
+      const curTime = isPlayingRef.current
+        ? getExactCurrentSongTime()
+        : playTimeRef.current;
+
+      if (isPlayingRef.current) {
+        playTimeRef.current = curTime;
+      }
+
+      // 1. Update LCD Readouts & Scrubber cleanly without React re-render
+      if (lcdTimeRef.current) {
+        lcdTimeRef.current.textContent = `${formatTimeMMSS(curTime)} / ${formatTimeMMSS(midiData.durationSec)}`;
+      }
+      if (timelineInputRef.current && !isScrubbingRef.current && nowMs - lastUiSyncRef.current > 70) {
+        timelineInputRef.current.value = Math.min(midiData.durationSec, curTime).toString();
+        lastUiSyncRef.current = nowMs;
+      }
+      if (lcdBarRef.current) {
+        // Binary search barMarker <= curTime
+        const markers = midiData.barMarkers;
+        let lo = 0;
+        let hi = markers.length - 1;
+        let idx = 0;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (markers[mid].timeSec <= curTime + 0.002) {
+            idx = mid;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        const m = markers[idx];
+        if (m) {
+          lcdBarRef.current.textContent = `${String(m.bar).padStart(3, '0')} . ${m.beat}`;
+        }
+      }
+      if (lcdBpmRef.current) {
+        let curBpm = midiData.initialBpm;
+        for (const tp of midiData.tempoPoints) {
+          if (tp.timeSec <= curTime + 0.002) curBpm = tp.bpm;
+          else break;
+        }
+        lcdBpmRef.current.textContent = `${curBpm.toFixed(1)} BPM`;
+      }
+
+      // Check sustain pedal active right now
+      let pedalDownNow = false;
+      for (const seg of midiData.pedalSegments) {
+        if (seg.startSec <= curTime && seg.endSec >= curTime) {
+          pedalDownNow = true;
+          break;
+        }
+        if (seg.startSec > curTime) break;
+      }
+      if (lcdPedalRef.current) {
+        lcdPedalRef.current.dataset.active = pedalDownNow ? 'true' : 'false';
+      }
+
+      // Collect currently sounding notes & colors
+      const activeKeyColors = new Map<number, string>();
+
+      for (const n of filteredNotes) {
+        if (n.startSec > curTime) break;
+        if (n.endSec >= curTime) {
+          activeKeyColors.set(n.midi, trackColorMap.get(n.track) || '#22c55e');
+        }
+      }
+      for (const m of manualActiveKeysRef.current) {
+        activeKeyColors.set(m, '#38bdf8');
+      }
+
+      // Auto-follow scroll in Piano Roll mode
+      const mainRes = resizeCanvasToDisplay(mainCanvasRef.current);
+      const totalKeys = noteRange.maxMidi - noteRange.minMidi + 1;
+      const pedalStripH = viewMode === 'roll' ? 16 : 0;
+
+      if (mainRes && mainRes.ctx) {
+        const { ctx, width, height } = mainRes;
+        const gridH = Math.max(40, height - pedalStripH);
+        const totalContentW = Math.max(width, (midiData.durationSec + 2) * pixelsPerSec);
+        const totalContentH = totalKeys * rowHeight;
+
+        if (viewMode === 'roll') {
+          if (autoFollow && !userScrolledManuallyRef.current && isPlayingRef.current) {
+            const playX = curTime * pixelsPerSec;
+            const anchorX = width * 0.28;
+            if (playX > viewScrollXRef.current + width * 0.72 || playX < viewScrollXRef.current + 20) {
+              viewScrollXRef.current = Math.max(0, Math.min(totalContentW - width, playX - anchorX));
+            } else if (playX > anchorX) {
+              viewScrollXRef.current = Math.max(
+                0,
+                Math.min(totalContentW - width, playX - anchorX)
+              );
+            }
+          }
+
+          viewScrollXRef.current = Math.max(0, Math.min(Math.max(0, totalContentW - width), viewScrollXRef.current));
+          viewScrollYRef.current = Math.max(0, Math.min(Math.max(0, totalContentH - gridH), viewScrollYRef.current));
+
+          const sx = viewScrollXRef.current;
+          const sy = viewScrollYRef.current;
+
+          // --- Background Key Lanes ---
+          ctx.fillStyle = '#14171d';
+          ctx.fillRect(0, 0, width, height);
+
+          for (let m = noteRange.maxMidi; m >= noteRange.minMidi; m--) {
+            const idx = noteRange.maxMidi - m;
+            const y = idx * rowHeight - sy;
+            if (y + rowHeight < 0 || y > gridH) continue;
+
+            const black = isBlackKey(m);
+            const isActiveRow = activeKeyColors.has(m);
+
+            if (isActiveRow) {
+              ctx.fillStyle = 'rgba(34, 197, 94, 0.085)';
+            } else if (black) {
+              ctx.fillStyle = '#111318';
+            } else {
+              ctx.fillStyle = '#191c23';
+            }
+            ctx.fillRect(0, y, width, rowHeight);
+
+            // Lane hairline & stronger C-octave divider
+            const isC = ((m % 12) + 12) % 12 === 0;
+            ctx.fillStyle = isC ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.04)';
+            ctx.fillRect(0, y + rowHeight - 1, width, 1);
+          }
+
+          // --- Vertical Bar & Beat Gridlines (Exact Musical Grid) ---
+          const visStartSec = sx / pixelsPerSec;
+          const visEndSec = (sx + width) / pixelsPerSec;
+
+          for (const mk of midiData.barMarkers) {
+            if (mk.timeSec < visStartSec - 0.5) continue;
+            if (mk.timeSec > visEndSec + 0.5) break;
+            const x = Math.round(mk.timeSec * pixelsPerSec - sx) + 0.5;
+            ctx.strokeStyle = mk.isBarStart
+              ? 'rgba(255, 255, 255, 0.18)'
+              : 'rgba(255, 255, 255, 0.05)';
+            ctx.lineWidth = mk.isBarStart ? 1.2 : 1;
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, gridH);
+            ctx.stroke();
+          }
+
+          // --- GarageBand Note Bars ---
+          for (const n of filteredNotes) {
+            if (n.endSec < visStartSec) continue;
+            if (n.startSec > visEndSec) break;
+            if (n.midi < noteRange.minMidi || n.midi > noteRange.maxMidi) continue;
+
+            const y = (noteRange.maxMidi - n.midi) * rowHeight - sy + 1;
+            if (y + rowHeight < 0 || y > gridH) continue;
+
+            const x = n.startSec * pixelsPerSec - sx;
+            const w = Math.max(3, (n.endSec - n.startSec) * pixelsPerSec - 1);
+            const h = Math.max(3, rowHeight - 2);
+            const isNowPlaying = n.startSec <= curTime && n.endSec >= curTime;
+            const baseColor = trackColorMap.get(n.track) || '#22c55e';
+
+            // Velocity modulation (subtle brightness)
+            const velAlpha = 0.55 + (n.velocity / 127) * 0.45;
+
+            ctx.save();
+            if (isNowPlaying) {
+              ctx.shadowColor = baseColor;
+              ctx.shadowBlur = 12;
+              ctx.globalAlpha = 1;
+            } else {
+              ctx.globalAlpha = velAlpha;
+            }
+
+            ctx.fillStyle = isNowPlaying ? '#ffffff' : baseColor;
+            drawRoundedRect(ctx, x, y, w, h, Math.min(4, h * 0.35));
+            ctx.fill();
+
+            if (isNowPlaying) {
+              // Colored inner core + crisp white edge
+              ctx.fillStyle = baseColor;
+              drawRoundedRect(ctx, x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2), Math.min(3, h * 0.3));
+              ctx.fill();
+              ctx.fillStyle = 'rgba(255,255,255,0.35)';
+              ctx.fillRect(x + 1, y + 1, Math.max(0, w - 2), Math.max(1, Math.min(3, h * 0.25)));
+            } else {
+              // GarageBand top bevel highlight
+              ctx.fillStyle = 'rgba(255,255,255,0.28)';
+              ctx.fillRect(x + 1, y, Math.max(0, w - 2), Math.min(2, h * 0.22));
+              ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+              ctx.lineWidth = 0.8;
+              ctx.stroke();
+            }
+
+            // Note pitch text inside wider bars
+            if (w >= 28 && h >= 11) {
+              ctx.globalAlpha = 0.92;
+              ctx.fillStyle = '#07110a';
+              ctx.font = `700 ${Math.min(10, Math.floor(h - 2))}px ui-monospace, SFMono-Regular, monospace`;
+              ctx.textBaseline = 'middle';
+              ctx.fillText(n.name, x + 4, y + h / 2 + 0.5, w - 6);
+            }
+            ctx.restore();
+          }
+
+          // --- Sustain Pedal (CC #64) Automation Strip at Bottom ---
+          ctx.fillStyle = '#0e1015';
+          ctx.fillRect(0, gridH, width, pedalStripH);
+          ctx.fillStyle = 'rgba(255,255,255,0.1)';
+          ctx.fillRect(0, gridH, width, 1);
+
+          for (const seg of midiData.pedalSegments) {
+            if (seg.endSec < visStartSec) continue;
+            if (seg.startSec > visEndSec) break;
+            const px = seg.startSec * pixelsPerSec - sx;
+            const pw = Math.max(2, (seg.endSec - seg.startSec) * pixelsPerSec);
+            ctx.fillStyle =
+              seg.startSec <= curTime && seg.endSec >= curTime
+                ? 'rgba(245, 158, 11, 0.88)'
+                : 'rgba(245, 158, 11, 0.42)';
+            ctx.fillRect(px, gridH + 3, pw, pedalStripH - 6);
+          }
+
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
+          ctx.font = '700 9px ui-monospace, monospace';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('PEDAL', 6, gridH + pedalStripH / 2 + 0.5);
+
+          // --- Playhead Line ---
+          const playheadX = curTime * pixelsPerSec - sx;
+          if (playheadX >= -2 && playheadX <= width + 2) {
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(playheadX, 0);
+            ctx.lineTo(playheadX, height);
+            ctx.stroke();
+
+            // Subtle playhead glow
+            ctx.strokeStyle = 'rgba(34, 197, 94, 0.35)';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(playheadX, 0);
+            ctx.lineTo(playheadX, height);
+            ctx.stroke();
+          }
+
+          // --- Top Time Ruler Canvas ---
+          const rulerRes = resizeCanvasToDisplay(rulerCanvasRef.current);
+          if (rulerRes && rulerRes.ctx) {
+            const { ctx: rCtx, width: rW, height: rH } = rulerRes;
+            rCtx.fillStyle = '#20232a';
+            rCtx.fillRect(0, 0, rW, rH);
+            rCtx.fillStyle = 'rgba(255,255,255,0.08)';
+            rCtx.fillRect(0, rH - 1, rW, 1);
+
+            let lastLabelX = -100;
+            for (const mk of midiData.barMarkers) {
+              if (mk.timeSec < visStartSec - 0.5) continue;
+              if (mk.timeSec > visEndSec + 0.5) break;
+              const x = Math.round(mk.timeSec * pixelsPerSec - sx);
+
+              if (mk.isBarStart) {
+                rCtx.fillStyle = 'rgba(255,255,255,0.35)';
+                rCtx.fillRect(x, rH - 10, 1, 10);
+                if (x - lastLabelX >= 28) {
+                  rCtx.fillStyle = '#cbd5e1';
+                  rCtx.font = '700 10px ui-monospace, SFMono-Regular, monospace';
+                  rCtx.textBaseline = 'top';
+                  rCtx.fillText(String(mk.bar), x + 4, 4);
+                  lastLabelX = x;
+                }
+              } else if (pixelsPerSec >= 90) {
+                rCtx.fillStyle = 'rgba(255,255,255,0.14)';
+                rCtx.fillRect(x, rH - 5, 1, 5);
+              }
+            }
+
+            // Playhead cap triangle on ruler
+            if (playheadX >= -10 && playheadX <= rW + 10) {
+              rCtx.fillStyle = '#22c55e';
+              rCtx.beginPath();
+              rCtx.moveTo(playheadX - 6, 0);
+              rCtx.lineTo(playheadX + 6, 0);
+              rCtx.lineTo(playheadX + 6, 10);
+              rCtx.lineTo(playheadX, rH - 1);
+              rCtx.lineTo(playheadX - 6, 10);
+              rCtx.closePath();
+              rCtx.fill();
+            }
+          }
+
+          // --- Left Vertical Piano Keys Canvas ---
+          const leftRes = resizeCanvasToDisplay(leftKeysCanvasRef.current);
+          if (leftRes && leftRes.ctx) {
+            const { ctx: lCtx, width: lW, height: lH } = leftRes;
+            lCtx.fillStyle = '#181a20';
+            lCtx.fillRect(0, 0, lW, lH);
+
+            for (let m = noteRange.maxMidi; m >= noteRange.minMidi; m--) {
+              const idx = noteRange.maxMidi - m;
+              const y = idx * rowHeight - sy;
+              if (y + rowHeight < 0 || y > gridH) continue;
+
+              const black = isBlackKey(m);
+              const activeCol = activeKeyColors.get(m);
+
+              if (activeCol) {
+                lCtx.fillStyle = activeCol;
+                lCtx.fillRect(0, y, lW - 1, rowHeight - 0.5);
+              } else if (black) {
+                lCtx.fillStyle = '#111318';
+                lCtx.fillRect(0, y, lW * 0.64, rowHeight - 0.5);
+                lCtx.fillStyle = '#d1d5db';
+                lCtx.fillRect(lW * 0.64, y, lW * 0.36 - 1, rowHeight - 0.5);
+              } else {
+                lCtx.fillStyle = '#f1f5f9';
+                lCtx.fillRect(0, y, lW - 1, rowHeight - 0.5);
+              }
+
+              // Key border
+              lCtx.fillStyle = '#334155';
+              lCtx.fillRect(0, y + rowHeight - 1, lW, 1);
+
+              // Label every C note
+              const isC = ((m % 12) + 12) % 12 === 0;
+              if (isC && rowHeight >= 9) {
+                lCtx.fillStyle = activeCol ? '#ffffff' : '#475569';
+                lCtx.font = `800 ${Math.min(10, rowHeight - 1)}px ui-monospace, monospace`;
+                lCtx.textAlign = 'right';
+                lCtx.textBaseline = 'middle';
+                lCtx.fillText(midiNumberToName(m), lW - 4, y + rowHeight / 2 + 0.5);
+                lCtx.textAlign = 'left';
+              }
+            }
+
+            // Bottom corner matching pedal strip
+            lCtx.fillStyle = '#0e1015';
+            lCtx.fillRect(0, gridH, lW, pedalStripH);
+          }
+        } else {
+          // --- WATERFALL (FALLING NOTES) MODE ---
+          ctx.fillStyle = '#11141b';
+          ctx.fillRect(0, 0, width, height);
+
+          // Draw vertical octave / key background lanes matching bottom keyboard 1:1
+          for (let m = noteRange.minMidi; m <= noteRange.maxMidi; m++) {
+            const rect = keyboardLayout.rects[m];
+            if (!rect || rect.isBlack) continue;
+            const x = rect.x * width;
+            const w = rect.w * width;
+            const isC = ((m % 12) + 12) % 12 === 0;
+            ctx.fillStyle = isC ? 'rgba(255,255,255,0.035)' : 'rgba(255,255,255,0.01)';
+            ctx.fillRect(x, 0, w, height);
+            ctx.fillStyle = isC ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)';
+            ctx.fillRect(x, 0, 1, height);
+          }
+
+          const lookAhead = waterfallWindowSec;
+          const winEnd = curTime + lookAhead;
+
+          // Horizontal bar & beat markers descending smoothly
+          for (const mk of midiData.barMarkers) {
+            if (mk.timeSec < curTime) continue;
+            if (mk.timeSec > winEnd) break;
+            const y = height - ((mk.timeSec - curTime) / lookAhead) * height;
+            ctx.strokeStyle = mk.isBarStart
+              ? 'rgba(255,255,255,0.2)'
+              : 'rgba(255,255,255,0.05)';
+            ctx.lineWidth = mk.isBarStart ? 1.2 : 1;
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(width, y);
+            ctx.stroke();
+
+            if (mk.isBarStart) {
+              ctx.fillStyle = 'rgba(203, 213, 225, 0.55)';
+              ctx.font = '700 10px ui-monospace, monospace';
+              ctx.fillText(`Bar ${mk.bar}`, 8, Math.max(12, y - 4));
+            }
+          }
+
+          // Draw falling note bars (white keys first, black keys on top for crisp overlap)
+          for (let pass = 0; pass < 2; pass++) {
+            const wantBlack = pass === 1;
+            for (const n of filteredNotes) {
+              if (n.endSec < curTime) continue;
+              if (n.startSec > winEnd) break;
+              if (n.midi < noteRange.minMidi || n.midi > noteRange.maxMidi) continue;
+              const rect = keyboardLayout.rects[n.midi];
+              if (!rect || rect.isBlack !== wantBlack) continue;
+
+              const x = rect.x * width + 1;
+              const w = Math.max(3, rect.w * width - 2);
+              const yBottom = height - ((n.startSec - curTime) / lookAhead) * height;
+              const yTop = height - ((n.endSec - curTime) / lookAhead) * height;
+              const clampedBottom = Math.min(height, yBottom);
+              const clampedTop = Math.max(-4, yTop);
+              const barH = Math.max(4, clampedBottom - clampedTop);
+
+              const baseColor = trackColorMap.get(n.track) || '#22c55e';
+              const isNow = n.startSec <= curTime && n.endSec >= curTime;
+
+              ctx.save();
+              ctx.fillStyle = baseColor;
+              ctx.globalAlpha = isNow ? 1 : 0.65 + (n.velocity / 127) * 0.35;
+              if (isNow) {
+                ctx.shadowColor = baseColor;
+                ctx.shadowBlur = 14;
+              }
+              drawRoundedRect(ctx, x, clampedTop, w, barH, Math.min(5, w * 0.35));
+              ctx.fill();
+
+              // Crisp sheen
+              ctx.fillStyle = isNow ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.22)';
+              ctx.fillRect(x + 1, clampedTop + 1, Math.max(0, w - 2), Math.min(3, barH * 0.3));
+              ctx.restore();
+            }
+          }
+
+          // Bottom Strike Line glow
+          ctx.fillStyle = pedalDownNow ? '#f59e0b' : '#22c55e';
+          ctx.fillRect(0, height - 2, width, 2);
+        }
+      }
+
+      // --- Bottom Interactive Grand Piano Keyboard Canvas ---
+      const botRes = resizeCanvasToDisplay(bottomKeysCanvasRef.current);
+      if (botRes && botRes.ctx) {
+        const { ctx: bCtx, width: bW, height: bH } = botRes;
+        bCtx.fillStyle = '#0f1116';
+        bCtx.fillRect(0, 0, bW, bH);
+
+        // Pass 1: White keys
+        for (let m = noteRange.minMidi; m <= noteRange.maxMidi; m++) {
+          const r = keyboardLayout.rects[m];
+          if (!r || r.isBlack) continue;
+          const x = r.x * bW;
+          const w = r.w * bW;
+          const activeCol = activeKeyColors.get(m);
+
+          if (activeCol) {
+            const grad = bCtx.createLinearGradient(0, 0, 0, bH);
+            grad.addColorStop(0, activeCol);
+            grad.addColorStop(1, '#ffffff');
+            bCtx.fillStyle = grad;
+          } else {
+            const grad = bCtx.createLinearGradient(0, 0, 0, bH);
+            grad.addColorStop(0, '#e2e8f0');
+            grad.addColorStop(0.14, '#ffffff');
+            grad.addColorStop(1, '#cbd5e1');
+            bCtx.fillStyle = grad;
+          }
+
+          drawRoundedRect(bCtx, x + 0.5, 1, Math.max(2, w - 1), bH - 2, 3);
+          bCtx.fill();
+
+          if (activeCol) {
+            bCtx.fillStyle = activeCol;
+            bCtx.globalAlpha = 0.72;
+            bCtx.fillRect(x + 1, bH - 12, Math.max(1, w - 2), 9);
+            bCtx.globalAlpha = 1;
+          }
+
+          bCtx.strokeStyle = '#334155';
+          bCtx.lineWidth = 0.8;
+          bCtx.stroke();
+
+          // Octave label on C keys
+          if (((m % 12) + 12) % 12 === 0 && w >= 10) {
+            bCtx.fillStyle = activeCol ? '#0f172a' : '#64748b';
+            bCtx.font = `700 ${Math.min(10, Math.floor(w * 0.58))}px ui-monospace, monospace`;
+            bCtx.textAlign = 'center';
+            bCtx.textBaseline = 'bottom';
+            bCtx.fillText(midiNumberToName(m), x + w / 2, bH - 4);
+            bCtx.textAlign = 'left';
+          }
+        }
+
+        // Pass 2: Black keys on top
+        const blackH = bH * 0.62;
+        for (let m = noteRange.minMidi; m <= noteRange.maxMidi; m++) {
+          const r = keyboardLayout.rects[m];
+          if (!r || !r.isBlack) continue;
+          const x = r.x * bW;
+          const w = r.w * bW;
+          const activeCol = activeKeyColors.get(m);
+
+          if (activeCol) {
+            bCtx.fillStyle = activeCol;
+          } else {
+            const grad = bCtx.createLinearGradient(0, 0, 0, blackH);
+            grad.addColorStop(0, '#090b0f');
+            grad.addColorStop(0.85, '#1e222b');
+            grad.addColorStop(1, '#333947');
+            bCtx.fillStyle = grad;
+          }
+
+          drawRoundedRect(bCtx, x, 0, Math.max(2, w), blackH, 2.5);
+          bCtx.fill();
+
+          if (!activeCol) {
+            // Subtle key lip highlight
+            bCtx.fillStyle = 'rgba(255,255,255,0.14)';
+            bCtx.fillRect(x + 1, blackH - 4, Math.max(0, w - 2), 2);
+          }
+
+          bCtx.strokeStyle = '#020617';
+          bCtx.lineWidth = 0.8;
+          bCtx.stroke();
+        }
+      }
+
+      rafRef.current = requestAnimationFrame(renderFrame);
+    };
+
+    rafRef.current = requestAnimationFrame(renderFrame);
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, [
+    midiData,
+    filteredNotes,
+    noteRange,
+    viewMode,
+    pixelsPerSec,
+    rowHeight,
+    waterfallWindowSec,
+    autoFollow,
+    trackColorMap,
+    getExactCurrentSongTime,
+  ]);
+
+  // =========================================================================
+  // INTERACTIVE CANVAS HANDLERS (Seek, Scroll, Zoom, Play Keys Live)
+  // =========================================================================
+  const handleRulerPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!midiData || viewMode !== 'roll') return;
+    const canvas = e.currentTarget;
+    canvas.setPointerCapture(e.pointerId);
+    const updateFromClientX = (clientX: number) => {
+      const rect = canvas.getBoundingClientRect();
+      const localX = clientX - rect.left;
+      const targetSec = (localX + viewScrollXRef.current) / pixelsPerSec;
+      seekToTime(targetSec);
+    };
+    updateFromClientX(e.clientX);
+
+    const onMove = (ev: PointerEvent) => updateFromClientX(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  // Attach non-passive wheel handler so Piano Roll horizontal scroll & Ctrl+Wheel zoom work without page scroll
+  const pixelsPerSecRef = useRef(pixelsPerSec);
+  useEffect(() => {
+    pixelsPerSecRef.current = pixelsPerSec;
+  }, [pixelsPerSec]);
+
+  useEffect(() => {
+    const canvas = mainCanvasRef.current;
+    if (!canvas || !midiData || viewMode !== 'roll') return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const rect = canvas.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const curPps = pixelsPerSecRef.current;
+        const timeAtMouse = (mouseX + viewScrollXRef.current) / curPps;
+        const factor = e.deltaY < 0 ? 1.15 : 0.87;
+        const nextPps = Math.max(25, Math.min(480, Math.round(curPps * factor)));
+        setPixelsPerSec(nextPps);
+        viewScrollXRef.current = Math.max(0, timeAtMouse * nextPps - mouseX);
+        return;
+      }
+
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
+        const delta = e.shiftKey ? e.deltaY : e.deltaX;
+        userScrolledManuallyRef.current = true;
+        viewScrollXRef.current = Math.max(0, viewScrollXRef.current + delta);
+      } else {
+        viewScrollYRef.current = Math.max(0, viewScrollYRef.current + e.deltaY);
+      }
+    };
+
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, [midiData, viewMode]);
+
+  const handleMainCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!midiData) return;
+    const canvas = e.currentTarget;
+    const rect = canvas.getBoundingClientRect();
+
+    if (viewMode === 'roll') {
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const initScrollX = viewScrollXRef.current;
+      const initScrollY = viewScrollYRef.current;
+      let moved = false;
+
+      // Update hovered key
+      const localY = e.clientY - rect.top + viewScrollYRef.current;
+      const m = noteRange.maxMidi - Math.floor(localY / rowHeight);
+      if (m >= noteRange.minMidi && m <= noteRange.maxMidi) {
+        setHoveredKeyLabel(midiNumberToName(m));
+      }
+
+      const onMove = (ev: PointerEvent) => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+        if (moved) {
+          userScrolledManuallyRef.current = true;
+          viewScrollXRef.current = Math.max(0, initScrollX - dx);
+          viewScrollYRef.current = Math.max(0, initScrollY - dy);
+        }
+      };
+      const onUp = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        if (!moved) {
+          const clickSec = (ev.clientX - rect.left + viewScrollXRef.current) / pixelsPerSec;
+          seekToTime(clickSec);
+        }
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    }
+  };
+
+  const triggerManualNote = useCallback(
+    async (midi: number | null) => {
+      const prev = pointerPressedMidiRef.current;
+      if (prev === midi) return;
+
+      if (prev !== null) {
+        manualActiveKeysRef.current.delete(prev);
+        engineRef.current?.noteOff(prev, 15);
+      }
+
+      pointerPressedMidiRef.current = midi;
+
+      if (midi !== null) {
+        setHoveredKeyLabel(midiNumberToName(midi));
+        await ensureAudioInitialized();
+        manualActiveKeysRef.current.add(midi);
+        engineRef.current?.noteOn(midi, 96, 15);
+      }
+    },
+    [ensureAudioInitialized]
+  );
+
+  const handleLeftKeysPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = e.currentTarget;
+    canvas.setPointerCapture(e.pointerId);
+
+    const pickKey = (clientY: number) => {
+      const rect = canvas.getBoundingClientRect();
+      const y = clientY - rect.top + viewScrollYRef.current;
+      const m = noteRange.maxMidi - Math.floor(y / rowHeight);
+      if (m >= noteRange.minMidi && m <= noteRange.maxMidi) {
+        triggerManualNote(m);
+      } else {
+        triggerManualNote(null);
+      }
+    };
+
+    pickKey(e.clientY);
+
+    const onMove = (ev: PointerEvent) => pickKey(ev.clientY);
+    const onUp = () => {
+      triggerManualNote(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const handleBottomKeyboardPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = e.currentTarget;
+    canvas.setPointerCapture(e.pointerId);
+    const layout = buildKeyboardLayout(noteRange.minMidi, noteRange.maxMidi);
+
+    const pickKey = (clientX: number, clientY: number) => {
+      const rect = canvas.getBoundingClientRect();
+      const nx = (clientX - rect.left) / rect.width;
+      const ny = (clientY - rect.top) / rect.height;
+
+      // Check black keys first if within upper 62% of keyboard
+      if (ny <= 0.62) {
+        for (let m = noteRange.minMidi; m <= noteRange.maxMidi; m++) {
+          const r = layout.rects[m];
+          if (r && r.isBlack && nx >= r.x && nx <= r.x + r.w) {
+            triggerManualNote(m);
+            return;
+          }
+        }
+      }
+      for (let m = noteRange.minMidi; m <= noteRange.maxMidi; m++) {
+        const r = layout.rects[m];
+        if (r && !r.isBlack && nx >= r.x && nx <= r.x + r.w) {
+          triggerManualNote(m);
+          return;
+        }
+      }
+      triggerManualNote(null);
+    };
+
+    pickKey(e.clientX, e.clientY);
+
+    const onMove = (ev: PointerEvent) => pickKey(ev.clientX, ev.clientY);
+    const onUp = () => {
+      triggerManualNote(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const toggleTrackVisibility = (trackIdx: number) => {
+    setHiddenTracks((prev) => {
+      const next = new Set(prev);
+      if (next.has(trackIdx)) next.delete(trackIdx);
+      else next.add(trackIdx);
+      return next;
+    });
+  };
+
+  const handleFitZoom = () => {
+    if (!midiData || !mainCanvasRef.current) return;
+    const width = mainCanvasRef.current.clientWidth || 720;
+    const targetPps = Math.max(25, Math.min(260, Math.round((width - 40) / Math.max(8, midiData.durationSec))));
+    setPixelsPerSec(targetPps);
+    viewScrollXRef.current = 0;
+  };
+
+  // Drag & Drop handlers on outer wrapper
+  const onDropFile = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      await handleFileSelected(e.dataTransfer.files[0]);
+    }
+  };
+
+  return (
+    <div
+      className="animate-fade-in-up space-y-4 sm:space-y-5"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragOver(true);
+      }}
+      onDragLeave={() => setIsDragOver(false)}
+      onDrop={onDropFile}
+    >
+      {/* Hidden shared file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".mid,.midi,audio/midi"
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files[0]) {
+            handleFileSelected(e.target.files[0]);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* Focused Header Banner */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md shrink-0">
+              <Piano className="w-5 h-5 sm:w-6 sm:h-6" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight truncate">
+                MIDI ピアノロールプレイヤー
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                マルチベロシティ・コンサートグランドピアノ音源 (Steinway / CFX) · 正確な拍グリッドとGarageBand風ピアノロール表示
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <FileUp className="w-4 h-4 shrink-0" />
+            <span>{midiData ? '別のMIDIを開く' : 'MIDIファイルを選択'}</span>
+          </button>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/70 text-red-700 dark:text-red-300 rounded-2xl px-4 py-3 text-xs sm:text-sm font-bold flex items-center justify-between gap-3">
+          <span>{errorMsg}</span>
+          <button
+            onClick={() => setErrorMsg(null)}
+            className="text-xs underline hover:no-underline cursor-pointer shrink-0"
+          >
+            閉じる
+          </button>
+        </div>
+      )}
+
+      {!midiData ? (
+        /* EMPTY DROPZONE + INSTANT DEMO STAGE */
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-8 md:p-10 shadow-sm space-y-6">
+          <div
+            onClick={() => fileInputRef.current?.click()}
+            className={`cursor-pointer group flex flex-col items-center justify-center border-2 border-dashed rounded-2xl sm:rounded-3xl p-8 sm:p-14 transition-all ${
+              isDragOver
+                ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 scale-[0.99]'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/40 hover:border-emerald-400 dark:hover:border-emerald-600'
+            }`}
+          >
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 shadow-sm flex items-center justify-center text-slate-400 dark:text-slate-500 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors mb-5">
+              <FileUp className="w-8 h-8 sm:w-10 sm:h-10 stroke-[1.6]" />
+            </div>
+            <h3 className="text-base sm:text-xl font-extrabold text-slate-800 dark:text-slate-100 text-center mb-2">
+              ここに MIDI ファイル (.mid / .midi) をドロップ
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 text-center max-w-lg leading-relaxed">
+              マルチトラック・テンポ変化・拍子記号・サステインペダル（CC#64）を正確に解析し、グランドピアノ音源とリアルタイム連動鍵盤で再生します。
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              手元にMIDIファイルがない場合は、内蔵のデモ演奏ですぐに音色とピアノロールを確認できます。
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleLoadDemo('ballad')}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Music className="w-3.5 h-3.5 text-sky-400" />
+                <span>試聴: Midnight Tokyo Drive (J-Pop Jazz)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLoadDemo('prelude')}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Music className="w-3.5 h-3.5 text-emerald-500" />
+                <span>試聴: Nocturne in D Minor</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* GARAGEBAND-INSPIRED STUDIO WORKSPACE */
+        <div
+          className={`bg-[#1a1c22] text-slate-100 rounded-2xl sm:rounded-3xl border shadow-2xl overflow-hidden transition-colors ${
+            isDragOver ? 'border-emerald-400 ring-2 ring-emerald-500/40' : 'border-slate-700/80 dark:border-slate-800'
+          }`}
+        >
+          {/* 1. GARAGEBAND TOP ALUMINUM TRANSPORT & LCD STRIP */}
+          <div className="bg-gradient-to-b from-[#343841] to-[#262930] border-b border-black/70 px-3 sm:px-4 py-2.5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            {/* Left: File Info & Transport Controls */}
+            <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5">
+              <div className="flex items-center gap-1 bg-[#1b1d22] p-1 rounded-xl border border-white/10 shadow-inner">
+                <button
+                  type="button"
+                  onClick={() => seekToTime(0)}
+                  title="先頭へ (Home)"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <SkipBack className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepBar(-1)}
+                  title="1小節戻る (←)"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (isPlaying ? pausePlayback() : startPlayback())}
+                  title={isPlaying ? '一時停止 (Space)' : '再生 (Space)'}
+                  disabled={isAudioLoading}
+                  className={`min-w-[44px] h-9 px-3 rounded-lg flex items-center justify-center gap-1.5 font-bold text-xs transition-all cursor-pointer tabular-nums ${
+                    isAudioLoading
+                      ? 'bg-amber-600/80 text-white cursor-wait'
+                      : isPlaying
+                      ? 'bg-emerald-500 text-slate-950 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  }`}
+                >
+                  {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+                  <span className="hidden sm:inline whitespace-nowrap">
+                    {isAudioLoading ? `音源読込 ${sampleLoadPercent}%` : isPlaying ? '一時停止' : '再生'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={stopPlayback}
+                  title="停止"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepBar(1)}
+                  title="1小節進む (→)"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsLoop((l) => !l)}
+                  title="ループ再生"
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                    isLoop
+                      ? 'bg-sky-500/25 text-sky-300 border border-sky-400/40'
+                      : 'text-slate-400 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <Repeat className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Mobile-only compact song title */}
+              <div className="sm:hidden text-xs font-bold text-slate-300 truncate max-w-[140px]">
+                {midiData.fileName}
+              </div>
+            </div>
+
+            {/* Center: GarageBand Recessed Dark OLED LCD Readout */}
+            <div className="bg-[#0b1016] border border-black/90 shadow-[inset_0_2px_6px_rgba(0,0,0,0.85)] rounded-xl px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between sm:justify-center gap-x-4 sm:gap-x-6 gap-y-1 font-mono tabular-nums">
+              <div className="flex flex-col items-start sm:items-center">
+                <span className="text-[9px] text-slate-500 tracking-wider leading-none">BAR . BEAT</span>
+                <span ref={lcdBarRef} className="text-sm sm:text-base font-bold text-emerald-400 leading-tight">
+                  001 . 1
+                </span>
+              </div>
+
+              <div className="w-px h-6 bg-white/10 hidden sm:block" />
+
+              <div className="flex flex-col items-start sm:items-center">
+                <span className="text-[9px] text-slate-500 tracking-wider leading-none">TIME</span>
+                <span ref={lcdTimeRef} className="text-xs sm:text-sm font-bold text-sky-300 leading-tight">
+                  {formatTimeMMSS(uiTimeSec)} / {formatTimeMMSS(midiData.durationSec)}
+                </span>
+              </div>
+
+              <div className="w-px h-6 bg-white/10 hidden sm:block" />
+
+              <div className="flex items-center gap-3">
+                <div className="flex flex-col items-start sm:items-center">
+                  <span className="text-[9px] text-slate-500 tracking-wider leading-none">TEMPO / METER</span>
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200 leading-tight">
+                    <span ref={lcdBpmRef}>{midiData.initialBpm.toFixed(1)} BPM</span>
+                    <span className="text-slate-500">·</span>
+                    <span>{midiData.initialTimeSig}</span>
+                  </div>
+                </div>
+
+                <span
+                  ref={lcdPedalRef}
+                  data-active="false"
+                  className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800/80 text-slate-500 data-[active=true]:bg-amber-500/20 data-[active=true]:text-amber-300 data-[active=true]:border data-[active=true]:border-amber-400/50 transition-colors"
+                >
+                  PEDAL
+                </span>
+              </div>
+            </div>
+
+            {/* Right: Grand Piano Voicing, Speed, Reverb, Master Volume */}
+            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5">
+              {/* Voicing selector */}
+              <div className="flex items-center gap-1.5 bg-[#1b1d22] px-2.5 py-1.5 rounded-xl border border-white/10 text-xs">
+                <Sliders className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <select
+                  value={voicing}
+                  onChange={(e) => setVoicing(e.target.value as PianoVoicing)}
+                  aria-label="ピアノ音源キャラクター"
+                  className="bg-transparent text-slate-200 font-bold outline-none cursor-pointer text-xs"
+                >
+                  <option value="concert" className="bg-slate-900">Steinway Concert</option>
+                  <option value="warm" className="bg-slate-900">Warm Felt</option>
+                  <option value="studio" className="bg-slate-900">Bright CFX</option>
+                </select>
+              </div>
+
+              {/* Speed multiplier */}
+              <div className="flex items-center gap-1 bg-[#1b1d22] px-2 py-1.5 rounded-xl border border-white/10 text-xs tabular-nums">
+                <span className="text-slate-400 text-[11px]">速度</span>
+                <select
+                  value={playbackSpeed}
+                  onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
+                  aria-label="再生速度"
+                  className="bg-transparent text-slate-200 font-bold outline-none cursor-pointer text-xs"
+                >
+                  <option value="0.5" className="bg-slate-900">0.5x</option>
+                  <option value="0.75" className="bg-slate-900">0.75x</option>
+                  <option value="1" className="bg-slate-900">1.0x</option>
+                  <option value="1.25" className="bg-slate-900">1.25x</option>
+                  <option value="1.5" className="bg-slate-900">1.5x</option>
+                </select>
+              </div>
+
+              {/* Reverb & Volume */}
+              <div className="flex items-center gap-2.5 bg-[#1b1d22] px-2.5 py-1.5 rounded-xl border border-white/10">
+                <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                  <span>響き</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={reverb}
+                    onChange={(e) => setReverb(parseFloat(e.target.value))}
+                    className="w-14 accent-sky-400 cursor-pointer"
+                  />
+                </label>
+
+                <div className="w-px h-4 bg-white/10" />
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsMuted((m) => !m)}
+                    className="text-slate-300 hover:text-white cursor-pointer"
+                    title={isMuted ? 'ミュート解除' : 'ミュート'}
+                  >
+                    {isMuted || volume === 0 ? (
+                      <VolumeX className="w-4 h-4 text-red-400" />
+                    ) : (
+                      <Volume2 className="w-4 h-4 text-emerald-400" />
+                    )}
+                  </button>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.02"
+                    value={isMuted ? 0 : volume}
+                    onChange={(e) => {
+                      setIsMuted(false);
+                      setVolume(parseFloat(e.target.value));
+                    }}
+                    className="w-16 accent-emerald-500 cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. TRACKS, VIEW SWITCH & ZOOM SUB-TOOLBAR */}
+          <div className="bg-[#23262e] border-b border-white/5 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            {/* Left: View Mode Switch + Song Filename */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center bg-[#181a20] p-0.5 rounded-lg border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('roll')}
+                  className={`px-3 py-1.5 rounded-md font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    viewMode === 'roll'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  ピアノロール (横)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('waterfall')}
+                  className={`px-3 py-1.5 rounded-md font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    viewMode === 'waterfall'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  フォールビュー (縦)
+                </button>
+              </div>
+
+              <div className="hidden sm:flex items-center gap-2 text-slate-400 tabular-nums">
+                <span className="font-bold text-slate-200 truncate max-w-[200px]" title={midiData.fileName}>
+                  {midiData.fileName}
+                </span>
+                <span>·</span>
+                <span>{filteredNotes.length.toLocaleString()} notes</span>
+              </div>
+            </div>
+
+            {/* Center/Right: Track Mute Filters + Range & Zoom */}
+            <div className="flex flex-wrap items-center gap-2">
+              {midiData.tracks.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {midiData.tracks.map((tr) => {
+                    const isHidden = hiddenTracks.has(tr.index);
+                    if (excludeDrums && tr.isDrumOnly) return null;
+                    return (
+                      <button
+                        key={tr.index}
+                        type="button"
+                        onClick={() => toggleTrackVisibility(tr.index)}
+                        title={`${tr.name} (${tr.noteCount} notes)`}
+                        className={`px-2 py-1 rounded-md border text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer max-w-[140px] ${
+                          isHidden
+                            ? 'bg-transparent border-white/10 text-slate-500 opacity-60'
+                            : 'bg-[#181a20] border-white/15 text-slate-200'
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-xs shrink-0"
+                          style={{ backgroundColor: isHidden ? '#475569' : tr.color }}
+                        />
+                        <span className="truncate">{tr.name}</span>
+                        {isHidden ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0 opacity-60" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {hasDrumNotes && (
+                <button
+                  type="button"
+                  onClick={() => setExcludeDrums((v) => !v)}
+                  className={`px-2.5 py-1 rounded-md border text-[11px] font-bold cursor-pointer transition-colors ${
+                    excludeDrums
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : 'bg-[#181a20] border-white/10 text-slate-400'
+                  }`}
+                >
+                  ドラムCh除外: {excludeDrums ? 'ON' : 'OFF'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setRangeMode((r) => (r === 'auto' ? 'full88' : 'auto'))}
+                className="px-2.5 py-1 rounded-md bg-[#181a20] hover:bg-slate-800 border border-white/10 text-slate-300 font-bold text-[11px] cursor-pointer whitespace-nowrap"
+              >
+                {rangeMode === 'auto' ? '自動音域' : '88鍵フル'}
+              </button>
+
+              {viewMode === 'roll' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setAutoFollow((f) => !f)}
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                      autoFollow
+                        ? 'bg-sky-500/20 border-sky-400/40 text-sky-300'
+                        : 'bg-[#181a20] border-white/10 text-slate-400'
+                    }`}
+                  >
+                    自動追従: {autoFollow ? 'ON' : 'OFF'}
+                  </button>
+
+                  <div className="flex items-center bg-[#181a20] rounded-md border border-white/10 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setPixelsPerSec((p) => Math.max(25, Math.round(p * 0.8)))}
+                      title="縮小"
+                      className="p-1.5 text-slate-300 hover:bg-white/10 cursor-pointer"
+                    >
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleFitZoom}
+                      title="全体幅に合わせる"
+                      className="px-2 py-1 text-[10px] font-mono text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      FIT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPixelsPerSec((p) => Math.min(480, Math.round(p * 1.25)))}
+                      title="拡大"
+                      className="p-1.5 text-slate-300 hover:bg-white/10 cursor-pointer"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="hidden sm:flex items-center bg-[#181a20] rounded-md border border-white/10 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setRowHeight((h) => Math.max(8, h - 2))}
+                      title="鍵盤幅を狭く"
+                      className="px-2 py-1 text-[11px] font-bold text-slate-300 hover:bg-white/10 cursor-pointer"
+                    >
+                      縦-
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRowHeight((h) => Math.min(26, h + 2))}
+                      title="鍵盤幅を広く"
+                      className="px-2 py-1 text-[11px] font-bold text-slate-300 hover:bg-white/10 cursor-pointer"
+                    >
+                      縦+
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center gap-1.5 bg-[#181a20] px-2.5 py-1 rounded-md border border-white/10 text-[11px]">
+                  <span className="text-slate-400">表示秒数</span>
+                  <button
+                    type="button"
+                    onClick={() => setWaterfallWindowSec((w) => Math.max(1.2, +(w - 0.4).toFixed(1)))}
+                    className="px-1.5 text-slate-200 hover:text-emerald-400 font-bold cursor-pointer"
+                  >
+                    -
+                  </button>
+                  <span className="font-mono tabular-nums text-slate-200">{waterfallWindowSec.toFixed(1)}s</span>
+                  <button
+                    type="button"
+                    onClick={() => setWaterfallWindowSec((w) => Math.min(6.0, +(w + 0.4).toFixed(1)))}
+                    className="px-1.5 text-slate-200 hover:text-emerald-400 font-bold cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  handleLoadDemo(midiData.fileName.includes('Nocturne') ? 'ballad' : 'prelude')
+                }
+                title={
+                  midiData.fileName.includes('Nocturne')
+                    ? 'デモ切替: Midnight Tokyo Drive (J-Pop Jazz)'
+                    : 'デモ切替: Nocturne in D Minor'
+                }
+                className="px-2 py-1.5 rounded-md bg-[#181a20] hover:bg-slate-800 border border-white/10 text-slate-300 hover:text-white cursor-pointer flex items-center gap-1 text-[11px] font-bold"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span className="hidden xl:inline">
+                  {midiData.fileName.includes('Nocturne') ? 'J-Pop Jazzデモ' : 'Nocturneデモ'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* 3. FULL-SONG TIMELINE SCRUBBER */}
+          <div className="bg-[#181b21] px-3 sm:px-4 py-1.5 border-b border-black/60 flex items-center gap-3">
+            <input
+              ref={timelineInputRef}
+              type="range"
+              min="0"
+              max={midiData.durationSec}
+              step="0.02"
+              defaultValue={0}
+              onPointerDown={() => {
+                isScrubbingRef.current = true;
+              }}
+              onPointerUp={() => {
+                isScrubbingRef.current = false;
+              }}
+              onChange={(e) => seekToTime(parseFloat(e.target.value))}
+              aria-label="再生位置シークバー"
+              className="w-full h-1.5 accent-emerald-500 cursor-pointer"
+            />
+          </div>
+
+          {/* 4. GARAGEBAND PIANO ROLL OR WATERFALL CANVAS */}
+          <div className="flex flex-col select-none">
+            {viewMode === 'roll' && (
+              <div className="flex h-[26px] border-b border-black/60 bg-[#20232a]">
+                <div className="w-11 sm:w-[54px] shrink-0 border-r border-black/60 flex items-center justify-center text-[10px] font-mono font-bold text-slate-400 tabular-nums">
+                  {hoveredKeyLabel}
+                </div>
+                <canvas
+                  ref={rulerCanvasRef}
+                  onPointerDown={handleRulerPointerDown}
+                  className="flex-1 h-full cursor-ew-resize touch-none block"
+                  title="クリックまたはドラッグで再生位置を移動"
+                />
+              </div>
+            )}
+
+            <div className="flex h-[290px] sm:h-[360px] lg:h-[420px] relative overflow-hidden">
+              {viewMode === 'roll' && (
+                <canvas
+                  ref={leftKeysCanvasRef}
+                  onPointerDown={handleLeftKeysPointerDown}
+                  className="w-11 sm:w-[54px] h-full shrink-0 border-r border-black/70 cursor-pointer touch-none block"
+                  title="鍵盤をクリック・ドラッグしてグランドピアノを試奏"
+                />
+              )}
+              <canvas
+                ref={mainCanvasRef}
+                onPointerDown={handleMainCanvasPointerDown}
+                className="flex-1 h-full min-w-0 cursor-crosshair touch-none block"
+              />
+            </div>
+          </div>
+
+          {/* 5. INTERACTIVE BOTTOM GRAND PIANO KEYBOARD */}
+          <div className="border-t-2 border-black bg-[#0d0f14] p-1 sm:p-1.5">
+            <canvas
+              ref={bottomKeysCanvasRef}
+              onPointerDown={handleBottomKeyboardPointerDown}
+              className="w-full h-[68px] sm:h-[88px] rounded-b-lg cursor-pointer touch-none block"
+              title="クリックまたはスワイプしてグランドピアノを直接演奏できます"
+            />
+          </div>
+
+          {/* Subtle footer hint strip */}
+          <div className="bg-[#16181e] px-3 sm:px-4 py-1.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+            <span>
+              操作ヒント: Spaceで再生/一時停止 · 上部ルーラーまたは盤面クリックでシーク · 鍵盤クリック/なぞりで直接演奏
+            </span>
+            <span className="font-mono tabular-nums text-slate-500">
+              {midiNumberToName(noteRange.minMidi)} – {midiNumberToName(noteRange.maxMidi)} ({noteRange.maxMidi - noteRange.minMidi + 1}鍵)
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default MidiPianoPlayer;

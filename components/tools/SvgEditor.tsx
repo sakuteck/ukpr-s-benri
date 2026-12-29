@@ -73,12 +73,17 @@ const SvgEditor: React.FC = () => {
 
   const generateId = () => `shape_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+
   const getMousePos = (e: React.PointerEvent | React.MouseEvent) => {
     if (!svgRef.current) return { x: 0, y: 0 };
     const rect = svgRef.current.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? activeDoc.bgWidth / rect.width : 1;
+    const scaleY = rect.height > 0 ? activeDoc.bgHeight / rect.height : 1;
     return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
     };
   };
 
@@ -114,10 +119,14 @@ const SvgEditor: React.FC = () => {
   };
 
   const clearCanvas = () => {
-    if (confirm('キャンバスをクリアしますか？')) {
-      updateDocShapes(activeDoc.id, []);
-      setSelectedShapeId(null);
+    if (!confirmClear) {
+      setConfirmClear(true);
+      setTimeout(() => setConfirmClear(false), 3000);
+      return;
     }
+    updateDocShapes(activeDoc.id, []);
+    setSelectedShapeId(null);
+    setConfirmClear(false);
   };
 
   // --- Event Handlers ---
@@ -280,12 +289,12 @@ const SvgEditor: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-    return (
-    <div className="animate-fade-in-up flex flex-col min-h-[500px] h-[calc(100vh-10rem)] max-w-full">
+  return (
+    <div className="animate-fade-in-up flex flex-col min-h-[540px] lg:h-[calc(100dvh-10rem)] max-w-full">
       
       {/* Header & Tabs */}
       <div className="flex items-center gap-2 mb-3 overflow-x-auto pb-1 shrink-0 no-scrollbar">
-         <h2 className="text-lg sm:text-xl font-bold text-slate-700 mr-2 sm:mr-4 flex items-center gap-2 whitespace-nowrap">
+         <h2 className="text-lg sm:text-xl font-bold text-slate-700 dark:text-slate-100 mr-2 sm:mr-4 flex items-center gap-2 whitespace-nowrap">
            <span className="text-amber-500"><Icons.Pen /></span>
            SVGエディター
          </h2>
@@ -295,8 +304,8 @@ const SvgEditor: React.FC = () => {
                key={doc.id}
                className={`group flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-t-lg border-b-2 transition-colors cursor-pointer min-w-[100px] max-w-[180px] ${
                  activeDocId === doc.id 
-                 ? 'bg-white border-amber-500 text-slate-800 shadow-sm' 
-                 : 'bg-slate-100 border-transparent text-slate-500 hover:bg-slate-200'
+                 ? 'bg-white dark:bg-slate-900 border-amber-500 text-slate-800 dark:text-slate-100 shadow-sm' 
+                 : 'bg-slate-100 dark:bg-slate-800/70 border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800'
                }`}
                onClick={() => setActiveDocId(doc.id)}
              >
@@ -304,11 +313,11 @@ const SvgEditor: React.FC = () => {
                   value={doc.name}
                   onChange={(e) => renameDoc(doc.id, e.target.value)}
                   className="bg-transparent border-none outline-none text-xs sm:text-sm font-bold w-full cursor-pointer focus:cursor-text truncate"
-                  onClick={(e) => e.stopPropagation()} // Allow editing without switching logic interfering
+                  onClick={(e) => e.stopPropagation()}
                 />
                 <button 
                   onClick={(e) => removeDoc(doc.id, e)}
-                  className={`opacity-0 group-hover:opacity-100 hover:text-red-500 ${docs.length === 1 ? 'hidden' : ''}`}
+                  className={`opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:text-red-500 ${docs.length === 1 ? 'hidden' : ''}`}
                 >
                   <Icons.X />
                 </button>
@@ -316,7 +325,7 @@ const SvgEditor: React.FC = () => {
            ))}
            <button 
              onClick={addDoc}
-             className="px-2 py-1.5 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors shrink-0"
+             className="px-2.5 py-1.5 text-slate-400 hover:text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/40 rounded-lg transition-colors shrink-0"
              title="新規キャンバス"
            >
              <Icons.Plus />
@@ -325,17 +334,17 @@ const SvgEditor: React.FC = () => {
       </div>
 
       {/* Toolbar */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-2 mb-3 flex flex-wrap items-center gap-2 sm:gap-4 shrink-0">
+      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-slate-200 dark:border-slate-800 p-2 sm:p-2.5 mb-3 flex flex-wrap items-center gap-2 sm:gap-4 shrink-0">
         {/* Tools */}
-        <div className="flex bg-slate-100 rounded-lg p-1 gap-1">
+        <div className="flex bg-slate-100 dark:bg-slate-800 rounded-lg p-1 gap-1">
            {(['select', 'rect', 'circle', 'pen'] as Tool[]).map(t => (
              <button
                key={t}
                onClick={() => setTool(t)}
                className={`p-2 rounded-md transition-all ${
                  tool === t 
-                 ? 'bg-white text-amber-600 shadow-sm ring-1 ring-slate-200' 
-                 : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200'
+                 ? 'bg-white dark:bg-slate-700 text-amber-600 dark:text-amber-400 shadow-sm ring-1 ring-slate-200 dark:ring-slate-600' 
+                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700/60'
                }`}
                title={t}
              >
@@ -347,7 +356,7 @@ const SvgEditor: React.FC = () => {
            ))}
         </div>
 
-        <div className="w-px h-8 bg-slate-200"></div>
+        <div className="hidden sm:block w-px h-8 bg-slate-200 dark:bg-slate-700"></div>
 
         {/* Styles */}
         <div className="flex items-center gap-3">
@@ -356,11 +365,20 @@ const SvgEditor: React.FC = () => {
             <div className="flex items-center gap-1">
               <input 
                 type="color" 
-                value={fillColor} 
+                value={fillColor === 'none' ? '#ffffff' : fillColor} 
                 onChange={e => setFillColor(e.target.value)} 
-                className="w-6 h-6 rounded cursor-pointer border-none p-0 overflow-hidden"
+                className="w-6 h-6 rounded cursor-pointer border-none p-0 overflow-hidden bg-transparent"
               />
-              <button onClick={() => setFillColor('none')} className="text-xs text-slate-400 hover:text-red-500 border rounded px-1">None</button>
+              <button
+                onClick={() => setFillColor('none')}
+                className={`text-xs border rounded px-1.5 py-0.5 transition-colors ${
+                  fillColor === 'none'
+                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700 font-bold'
+                    : 'text-slate-400 hover:text-red-500 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                None
+              </button>
             </div>
           </div>
           <div className="flex flex-col gap-0.5">
@@ -370,7 +388,7 @@ const SvgEditor: React.FC = () => {
                 type="color" 
                 value={strokeColor} 
                 onChange={e => setStrokeColor(e.target.value)} 
-                className="w-6 h-6 rounded cursor-pointer border-none p-0 overflow-hidden"
+                className="w-6 h-6 rounded cursor-pointer border-none p-0 overflow-hidden bg-transparent"
               />
               <input 
                 type="number" 
@@ -378,34 +396,38 @@ const SvgEditor: React.FC = () => {
                 max="20" 
                 value={strokeWidth} 
                 onChange={e => setStrokeWidth(Number(e.target.value))}
-                className="w-10 text-xs border rounded p-1"
+                className="w-12 text-xs bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded p-1 tabular-nums"
                 title="Width"
               />
             </div>
           </div>
         </div>
 
-        <div className="w-px h-8 bg-slate-200"></div>
+        <div className="hidden sm:block w-px h-8 bg-slate-200 dark:bg-slate-700"></div>
         
         {/* Actions */}
-        <div className="flex items-center gap-2 ml-auto">
+        <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
           {selectedShapeId && (
             <button 
               onClick={deleteSelected}
-              className="flex items-center gap-1 text-red-500 hover:bg-red-50 px-3 py-1.5 rounded-lg text-sm font-bold transition-colors"
+              className="flex items-center gap-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors"
             >
               <Icons.Trash /> <span className="hidden sm:inline">削除</span>
             </button>
           )}
           <button 
             onClick={clearCanvas}
-            className="text-slate-400 hover:text-slate-600 px-3 py-1.5 rounded-lg text-sm font-bold transition-colors"
+            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors ${
+              confirmClear
+                ? 'bg-red-500 text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
           >
-            Clear
+            {confirmClear ? '本当に消去?' : 'Clear'}
           </button>
           <button 
             onClick={handleDownload}
-            className="flex items-center gap-1 bg-amber-500 text-white hover:bg-amber-600 px-4 py-1.5 rounded-lg text-sm font-bold transition-colors shadow-sm"
+            className="flex items-center gap-1 bg-amber-500 text-white hover:bg-amber-600 px-3 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors shadow-sm"
           >
             <Icons.Download /> 保存
           </button>
@@ -413,13 +435,13 @@ const SvgEditor: React.FC = () => {
       </div>
 
       {/* Main Canvas Area */}
-      <div className="flex-1 bg-slate-200/50 rounded-xl border border-slate-300 overflow-hidden relative flex items-center justify-center bg-[url('https://www.transparenttextures.com/patterns/grid.png')]">
+      <div className="flex-1 min-h-[280px] bg-slate-200/60 dark:bg-slate-950 rounded-xl border border-slate-300 dark:border-slate-800 overflow-hidden relative flex items-center justify-center p-2 sm:p-4">
          <svg
            ref={svgRef}
            viewBox={`0 0 ${activeDoc.bgWidth} ${activeDoc.bgHeight}`}
            width={activeDoc.bgWidth}
            height={activeDoc.bgHeight}
-           className="bg-white shadow-xl cursor-crosshair touch-none"
+           className="bg-white shadow-xl cursor-crosshair touch-none max-w-full max-h-full h-auto rounded-sm"
            onPointerDown={handlePointerDown}
            onPointerMove={handlePointerMove}
            onPointerUp={handlePointerUp}
@@ -431,7 +453,6 @@ const SvgEditor: React.FC = () => {
               const el = renderShape(s);
               const isSelected = s.id === selectedShapeId;
               
-              // Wrap in group for selection handling
               return (
                 <g 
                   key={s.id} 
@@ -458,26 +479,30 @@ const SvgEditor: React.FC = () => {
             )}
          </svg>
          
-         <div className="absolute bottom-2 right-2 bg-white/80 backdrop-blur px-2 py-1 rounded text-[10px] text-slate-400 font-mono pointer-events-none">
+         <div className="absolute bottom-2 right-2 bg-white/80 dark:bg-slate-900/80 backdrop-blur px-2 py-1 rounded text-[10px] text-slate-500 dark:text-slate-400 font-mono tabular-nums pointer-events-none">
            {activeDoc.bgWidth} x {activeDoc.bgHeight}
          </div>
       </div>
 
       {/* Code Panel (Sub) */}
-      <div className="mt-4 bg-slate-900 rounded-xl p-0 overflow-hidden flex flex-col shrink-0 h-40 border border-slate-700">
+      <div className="mt-4 bg-slate-900 rounded-xl p-0 overflow-hidden flex flex-col shrink-0 h-36 sm:h-40 border border-slate-700">
          <div className="bg-slate-800 px-4 py-2 flex items-center justify-between">
            <span className="text-slate-400 text-xs font-bold uppercase tracking-wider">Generated SVG Code</span>
            <button 
-             onClick={() => navigator.clipboard.writeText(getSvgCode())}
+             onClick={() => {
+               navigator.clipboard.writeText(getSvgCode());
+               setCopiedCode(true);
+               setTimeout(() => setCopiedCode(false), 1800);
+             }}
              className="text-xs text-amber-400 hover:text-amber-300 font-bold"
            >
-             Copy Code
+             {copiedCode ? 'Copied!' : 'Copy Code'}
            </button>
          </div>
          <textarea
            readOnly
            value={getSvgCode()}
-           className="flex-1 w-full p-4 bg-slate-900 text-slate-300 font-mono text-xs focus:outline-none resize-none"
+           className="flex-1 w-full p-3 sm:p-4 bg-slate-900 text-slate-300 font-mono text-xs focus:outline-none resize-none"
          />
       </div>
 

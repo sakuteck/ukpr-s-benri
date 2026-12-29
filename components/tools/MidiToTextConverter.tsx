@@ -1144,45 +1144,45 @@ const MidiToTextConverter: React.FC = () => {
   const playerMax = useMaxDurationLimit ? Math.min(duration, maxDurationLimit) : duration;
 
   return (
-    <div className="bg-white rounded-3xl shadow-xl shadow-slate-200 border border-slate-100 overflow-hidden animate-fade-in-up">
+    <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-xl shadow-slate-200/70 dark:shadow-black/30 border border-slate-100 dark:border-slate-800 overflow-hidden animate-fade-in-up">
       {/* Banner */}
-      <div className="p-6 md:p-8 border-b border-indigo-50 bg-gradient-to-r from-indigo-50/50 via-purple-50/30 to-white flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="p-4 sm:p-6 md:p-8 border-b border-indigo-50 dark:border-slate-800 bg-gradient-to-r from-indigo-50/50 via-purple-50/30 to-white dark:from-indigo-950/30 dark:via-slate-900 dark:to-slate-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl md:text-3xl font-extrabold text-slate-800 flex items-center gap-3">
-            <span className="p-2.5 rounded-2xl bg-indigo-500 text-white shadow-lg shadow-indigo-500/20">
-              <Music className="w-6 h-6" />
+          <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-3">
+            <span className="p-2.5 rounded-2xl bg-indigo-500 text-white shadow-lg shadow-indigo-500/20 shrink-0">
+              <Music className="w-5 h-5 sm:w-6 sm:h-6" />
             </span>
             MIDI テキスト変換ツール
           </h2>
-          <p className="text-slate-500 mt-2 text-sm leading-relaxed">
+          <p className="text-slate-500 dark:text-slate-400 mt-2 text-xs sm:text-sm leading-relaxed">
             Standard MIDI File (.mid / .midi) を解析し、ミリ秒単位の正確なイベント内容を human-readable なテキストや CSV 形式に変換。ブラウザ完結の再生機能付き。
           </p>
         </div>
         
         {/* Encoding selector */}
-        <div className="flex items-center gap-2 bg-slate-100/80 p-2 rounded-xl border border-slate-200/50 text-xs font-bold leading-none select-none">
-          <span className="text-slate-500">文字コード:</span>
+        <div className="flex items-center gap-2 bg-slate-100/80 dark:bg-slate-800 p-2 rounded-xl border border-slate-200/50 dark:border-slate-700 text-xs font-bold leading-none select-none shrink-0">
+          <span className="text-slate-500 dark:text-slate-400">文字コード:</span>
           <select 
             value={encoding} 
             onChange={(e) => setEncoding(e.target.value as StringEncoding)}
-            className="bg-transparent border-none font-bold text-slate-700 outline-none cursor-pointer focus:ring-0"
+            className="bg-transparent border-none font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer focus:ring-0"
           >
-            <option value="utf-8">UTF-8</option>
-            <option value="shift-jis">Shift-JIS (日本語)</option>
-            <option value="ascii">ASCII</option>
+            <option value="utf-8" className="dark:bg-slate-900">UTF-8</option>
+            <option value="shift-jis" className="dark:bg-slate-900">Shift-JIS (日本語)</option>
+            <option value="ascii" className="dark:bg-slate-900">ASCII</option>
           </select>
         </div>
       </div>
 
-      <div className="p-6 md:p-8">
+      <div className="p-4 sm:p-6 md:p-8">
         {!file ? (
           /* File Upload Box */
           <div
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            className={`cursor-pointer group flex flex-col items-center justify-center border-3 border-dashed border-slate-200 hover:border-indigo-400 bg-slate-50/50 hover:bg-indigo-50/10 rounded-3xl p-12 md:p-16 transition-all relative ${
-              isDragOver ? 'border-indigo-500 bg-indigo-50/20 scale-[0.99] text-indigo-500' : ''
+            className={`cursor-pointer group flex flex-col items-center justify-center border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 bg-slate-50/50 dark:bg-slate-800/40 hover:bg-indigo-50/10 dark:hover:bg-indigo-950/20 rounded-3xl p-8 sm:p-12 md:p-16 transition-all relative ${
+              isDragOver ? 'border-indigo-500 bg-indigo-50/20 dark:bg-indigo-950/30 scale-[0.99] text-indigo-500' : ''
             }`}
           >
             <input
@@ -1191,85 +1191,85 @@ const MidiToTextConverter: React.FC = () => {
               onChange={handleFileChange}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             />
-            <div className="w-20 h-20 bg-white rounded-3xl shadow-md border border-slate-100 flex items-center justify-center text-slate-400 group-hover:text-indigo-500 transition-colors mb-6 group-hover:scale-105 transform">
-              <FileUp className="w-10 h-10 stroke-[1.5]" />
+            <div className="w-16 h-16 sm:w-20 sm:h-20 bg-white dark:bg-slate-900 rounded-3xl shadow-md border border-slate-100 dark:border-slate-800 flex items-center justify-center text-slate-400 dark:text-slate-500 group-hover:text-indigo-500 dark:group-hover:text-indigo-400 transition-colors mb-5 sm:mb-6 group-hover:scale-105 transform">
+              <FileUp className="w-8 h-8 sm:w-10 sm:h-10 stroke-[1.5]" />
             </div>
-            <h3 className="text-xl font-bold text-slate-700 mb-2 group-hover:text-indigo-600 transition-colors">
+            <h3 className="text-base sm:text-xl font-bold text-slate-700 dark:text-slate-200 mb-2 text-center group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
               MIDI ファイルをドラッグ＆ドロップ、または選択
             </h3>
-            <p className="text-slate-400 text-sm max-w-md text-center leading-relaxed">
+            <p className="text-slate-400 dark:text-slate-500 text-xs sm:text-sm max-w-md text-center leading-relaxed">
               標準MIDIファイル (.mid または .midi 形式、Format 0/1) に対応しています。ファイルは収集されず、安全にブラウザ上で解析されます。
             </p>
           </div>
         ) : (
           /* Main Workspace View */
-          <div className="space-y-8">
+          <div className="space-y-6 sm:space-y-8">
             {/* Top Stats Cards & Controls */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 sm:gap-6">
               {/* Leftmost Column - File Summary */}
-              <div className="md:col-span-2 bg-slate-50 border border-slate-100 rounded-2xl p-5 flex flex-col justify-between">
+              <div className="md:col-span-2 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
                 <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">FILE SUMMARY</span>
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">FILE SUMMARY</span>
                     <button 
                       onClick={clearFile}
-                      className="text-xs hover:text-red-500 font-bold text-slate-500 transition-colors flex items-center gap-1 bg-white hover:bg-red-50 border border-slate-200 hover:border-red-100 px-2.5 py-1 rounded-lg"
+                      className="text-xs hover:text-red-500 dark:hover:text-red-400 font-bold text-slate-500 dark:text-slate-300 transition-colors flex items-center gap-1 bg-white dark:bg-slate-900 hover:bg-red-50 dark:hover:bg-red-950/40 border border-slate-200 dark:border-slate-700 hover:border-red-100 px-2.5 py-1 rounded-lg"
                     >
                       別のファイルを選択
                     </button>
                   </div>
-                  <h4 className="text-lg font-black text-slate-800 break-all leading-tight max-h-12 overflow-hidden mb-1">
+                  <h4 className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 break-all leading-tight max-h-12 overflow-hidden mb-1">
                     {file.name}
                   </h4>
-                  <p className="text-slate-500 text-xs">
+                  <p className="text-slate-500 dark:text-slate-400 text-xs tabular-nums">
                     サイズ: {(file.size / 1024).toFixed(1)} KB | フォーマット: Format {header?.format}
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 mt-6 pt-4 border-t border-slate-200/50">
+                <div className="grid grid-cols-2 gap-4 mt-6 pt-4 border-t border-slate-200/50 dark:border-slate-700/60">
                   <div>
-                    <span className="text-[10px] font-bold text-slate-400 uppercase">トラック数</span>
-                    <p className="text-xl font-extrabold text-slate-700">{header?.numTracks}</p>
+                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">トラック数</span>
+                    <p className="text-xl font-extrabold text-slate-700 dark:text-slate-200 tabular-nums">{header?.numTracks}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold text-slate-400 uppercase">分解能 (Division)</span>
-                    <p className="text-xl font-extrabold text-slate-700">{header?.ticksPerBeat} ppq</p>
+                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">分解能 (Division)</span>
+                    <p className="text-xl font-extrabold text-slate-700 dark:text-slate-200 tabular-nums">{header?.ticksPerBeat} ppq</p>
                   </div>
                 </div>
               </div>
 
               {/* Event counter metrics */}
-              <div className="bg-slate-50 border border-slate-100 rounded-2xl p-5 grid grid-cols-2 gap-4">
+              <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-2xl p-5 grid grid-cols-2 gap-4">
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase">総イベント</span>
-                  <p className="text-xl font-extrabold text-slate-700 mt-1">
+                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">総イベント</span>
+                  <p className="text-xl font-extrabold text-slate-700 dark:text-slate-200 mt-1 tabular-nums">
                     {timeLimitedEvents.length}{useMaxDurationLimit ? ` / ${events.length}` : ''}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase">ノート音数</span>
-                  <p className="text-xl font-extrabold text-slate-700 mt-1">{stats.notes}</p>
+                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">ノート音数</span>
+                  <p className="text-xl font-extrabold text-slate-700 dark:text-slate-200 mt-1 tabular-nums">{stats.notes}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase">コントロール(CC)</span>
-                  <p className="text-xl font-extrabold text-slate-700 mt-1">{stats.ccs}</p>
+                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">コントロール(CC)</span>
+                  <p className="text-xl font-extrabold text-slate-700 dark:text-slate-200 mt-1 tabular-nums">{stats.ccs}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase">音色・テンポ</span>
-                  <p className="text-xl font-extrabold text-slate-700 mt-1">{stats.pcs + stats.tempos}</p>
+                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">音色・テンポ</span>
+                  <p className="text-xl font-extrabold text-slate-700 dark:text-slate-200 mt-1 tabular-nums">{stats.pcs + stats.tempos}</p>
                 </div>
               </div>
 
               {/* MIDI Real-time Player Controller */}
-              <div className="bg-indigo-50/30 border border-indigo-100 rounded-2xl p-5 flex flex-col justify-between">
+              <div className="bg-indigo-50/30 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50 rounded-2xl p-5 flex flex-col justify-between">
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">MIDI PLAYER</span>
-                    <span className="text-xs font-mono font-bold text-indigo-600 bg-white border border-indigo-100 px-2 py-0.5 rounded-md shadow-sm">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-[10px] font-bold text-indigo-500 dark:text-indigo-400 uppercase tracking-widest">MIDI PLAYER</span>
+                    <span className="text-xs font-mono tabular-nums font-bold text-indigo-600 dark:text-indigo-300 bg-white dark:bg-slate-900 border border-indigo-100 dark:border-indigo-800/60 px-2 py-0.5 rounded-md shadow-sm">
                       {Math.floor(playTime / 60)}:{(playTime % 60).toFixed(1).padStart(4, '0')} / {Math.floor(playerMax / 60)}:{(playerMax % 60).toFixed(0).padStart(2, '0')}
                     </span>
                   </div>
-                  <p className="text-slate-500 text-xs leading-normal">
+                  <p className="text-slate-500 dark:text-slate-400 text-xs leading-normal">
                     ブラウザに搭載された内蔵シンセサイザーを使用してMIDIを簡易再生できます。
                   </p>
                 </div>
@@ -1284,7 +1284,7 @@ const MidiToTextConverter: React.FC = () => {
                       step={0.1}
                       value={playTime}
                       onChange={handleProgressChange}
-                      className="w-full h-1.5 bg-indigo-100 rounded-lg appearance-none cursor-pointer accent-indigo-500 outline-none"
+                      className="w-full h-1.5 bg-indigo-100 dark:bg-indigo-900/60 rounded-lg appearance-none cursor-pointer accent-indigo-500 outline-none"
                     />
                   </div>
 
@@ -1306,10 +1306,10 @@ const MidiToTextConverter: React.FC = () => {
                     )}
                     <button
                       onClick={stopPlayback}
-                      className="bg-slate-200 hover:bg-slate-300 text-slate-600 font-bold py-2 px-3 rounded-xl transition-all flex items-center justify-center text-xs"
+                      className="bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold py-2 px-3 rounded-xl transition-all flex items-center justify-center text-xs"
                       title="リセット"
                     >
-                      <Square className="w-3.5 h-3.5 fill-slate-500 stroke-none" />
+                      <Square className="w-3.5 h-3.5 fill-slate-500 dark:fill-slate-400 stroke-none" />
                     </button>
                   </div>
                 </div>
@@ -1317,23 +1317,23 @@ const MidiToTextConverter: React.FC = () => {
             </div>
 
             {/* Conversion Duration Limit Config Bar */}
-            <div className="bg-amber-50/40 border border-amber-100/60 rounded-3xl p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm animate-fade-in-up">
-              <div className="flex items-center gap-3">
-                <span className="p-2.5 rounded-2xl bg-amber-500 text-white shadow-md shadow-amber-500/10">
+            <div className="bg-amber-50/40 dark:bg-amber-950/20 border border-amber-100/60 dark:border-amber-900/40 rounded-3xl p-4 sm:p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm animate-fade-in-up">
+              <div className="flex items-start sm:items-center gap-3">
+                <span className="p-2.5 rounded-2xl bg-amber-500 text-white shadow-md shadow-amber-500/10 shrink-0">
                   <Settings className="w-5 h-5 stroke-[2]" />
                 </span>
                 <div>
-                  <h4 className="font-extrabold text-slate-800 text-sm md:text-base flex items-center gap-1.5">
+                  <h4 className="font-extrabold text-slate-800 dark:text-slate-100 text-sm md:text-base flex items-center gap-1.5">
                     変換秒数の制限 (再生・出力範囲)
                   </h4>
-                  <p className="text-xs text-slate-500 mt-0.5 font-sans leading-relaxed">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-sans leading-relaxed">
                     変換してダンプ・表示・保存するMIDIイベントの最大秒数をコントロールします。長尺なMIDIの特定区間のみを取り出したいときに便利です。
                   </p>
                 </div>
               </div>
               
-              <div className="flex items-center gap-3.5 bg-white px-4 py-2.5 rounded-2xl border border-slate-200/50 shadow-sm self-stretch md:self-auto justify-between md:justify-start">
-                <label className="flex items-center gap-2.5 text-xs font-extrabold text-slate-600 cursor-pointer select-none">
+              <div className="flex flex-wrap items-center gap-3.5 bg-white dark:bg-slate-900 px-4 py-2.5 rounded-2xl border border-slate-200/50 dark:border-slate-700 shadow-sm self-stretch md:self-auto justify-between md:justify-start">
+                <label className="flex items-center gap-2.5 text-xs font-extrabold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
                   <input 
                     type="checkbox" 
                     checked={useMaxDurationLimit}
@@ -1341,13 +1341,13 @@ const MidiToTextConverter: React.FC = () => {
                       setUseMaxDurationLimit(e.target.checked);
                       setCurrentPage(1);
                     }}
-                    className="rounded border-slate-350 text-amber-500 focus:ring-amber-200 w-4.5 h-4.5 cursor-pointer accent-amber-500"
+                    className="rounded border-slate-300 text-amber-500 focus:ring-amber-200 w-4 h-4 cursor-pointer accent-amber-500"
                   />
                   <span>範囲制限を有効にする</span>
                 </label>
 
                 {useMaxDurationLimit && (
-                  <div className="flex items-center gap-2 border-l border-slate-200/80 pl-3.5 animate-fade-in pb-0.5">
+                  <div className="flex items-center gap-2 border-l border-slate-200/80 dark:border-slate-700 pl-3.5 animate-fade-in pb-0.5">
                     <input
                       type="number"
                       min={0.1}
@@ -1359,38 +1359,38 @@ const MidiToTextConverter: React.FC = () => {
                         setMaxDurationLimit(isNaN(val) ? 0 : val);
                         setCurrentPage(1);
                       }}
-                      className="w-20 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-mono font-black text-slate-800 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100 text-center"
+                      className="w-20 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-xs font-mono tabular-nums font-black text-slate-800 dark:text-slate-100 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-100 dark:focus:ring-amber-500/20 text-center"
                     />
-                    <span className="text-xs font-bold text-slate-500">秒まで</span>
+                    <span className="text-xs font-bold text-slate-500 dark:text-slate-400">秒まで</span>
                   </div>
                 )}
               </div>
             </div>
 
             {/* Event List Viewer & Export Controls */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8">
               {/* Event Table (Left 2 Col) */}
-              <div className="lg:col-span-2 space-y-4">
-                <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 bg-slate-50/50 p-4 border border-slate-100 rounded-2xl">
+              <div className="lg:col-span-2 space-y-4 min-w-0">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 bg-slate-50/50 dark:bg-slate-800/50 p-4 border border-slate-100 dark:border-slate-800 rounded-2xl">
                   <div className="flex items-center gap-2">
-                    <Filter className="w-4 h-4 text-slate-500" />
-                    <h3 className="font-bold text-slate-700 text-sm">イベントのフィルタ書き出し</h3>
+                    <Filter className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                    <h3 className="font-bold text-slate-700 dark:text-slate-200 text-sm">イベントのフィルタ書き出し</h3>
                   </div>
                   
-                  <div className="flex gap-2 text-xs font-bold self-end md:self-auto">
-                    <span className="text-slate-400 py-1.5">マッチ: {filteredEvents.length}件</span>
+                  <div className="flex gap-2 text-xs font-bold tabular-nums self-end sm:self-auto">
+                    <span className="text-slate-400 dark:text-slate-500 py-0.5">マッチ: {filteredEvents.length}件</span>
                   </div>
                 </div>
 
                 {/* Filters Row */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-white p-4 border border-slate-100 rounded-2xl shadow-sm">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 bg-white dark:bg-slate-900 p-4 border border-slate-100 dark:border-slate-800 rounded-2xl shadow-sm">
                   {/* Track selector */}
                   <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-400 uppercase">トラック</label>
+                    <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">トラック</label>
                     <select
                       value={selectedTrack}
                       onChange={(e) => { setSelectedTrack(e.target.value); setCurrentPage(1); }}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-xl px-2.5 py-2 text-xs focus:ring-2 focus:ring-indigo-100 dark:focus:ring-indigo-500/20 focus:border-indigo-400 outline-none"
                     >
                       <option value="all">すべて ({filterOptions.tracks.length}個)</option>
                       {filterOptions.tracks.map(t => (
@@ -1401,11 +1401,11 @@ const MidiToTextConverter: React.FC = () => {
 
                   {/* Channel selector */}
                   <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-400 uppercase">MIDI チャンネル</label>
+                    <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">MIDI チャンネル</label>
                     <select
                       value={selectedChannel}
                       onChange={(e) => { setSelectedChannel(e.target.value); setCurrentPage(1); }}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-xl px-2.5 py-2 text-xs focus:ring-2 focus:ring-indigo-100 dark:focus:ring-indigo-500/20 focus:border-indigo-400 outline-none"
                     >
                       <option value="all">すべて ({filterOptions.channels.length}個)</option>
                       {filterOptions.channels.map(ch => (
@@ -1416,11 +1416,11 @@ const MidiToTextConverter: React.FC = () => {
 
                   {/* Type selector */}
                   <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-400 uppercase">イベント種別</label>
+                    <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">イベント種別</label>
                     <select
                       value={selectedType}
                       onChange={(e) => { setSelectedType(e.target.value); setCurrentPage(1); }}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-xl px-2.5 py-2 text-xs focus:ring-2 focus:ring-indigo-100 dark:focus:ring-indigo-500/20 focus:border-indigo-400 outline-none"
                     >
                       <option value="all">すべて</option>
                       <option value="note_on">Note On (発音)</option>
@@ -1435,14 +1435,14 @@ const MidiToTextConverter: React.FC = () => {
 
                   {/* Search query input */}
                   <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-slate-400 uppercase">フリー検索</label>
+                    <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">フリー検索</label>
                     <div className="relative">
                       <input
                         type="text"
                         placeholder="C4, テンポ, テキスト等..."
                         value={searchQuery}
                         onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-7 pr-2.5 py-2 text-xs focus:ring-2 focus:ring-indigo-100 focus:border-indigo-400 outline-none placeholder:text-slate-400 text-slate-700"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl pl-7 pr-2.5 py-2 text-xs focus:ring-2 focus:ring-indigo-100 dark:focus:ring-indigo-500/20 focus:border-indigo-400 outline-none placeholder:text-slate-400 dark:placeholder:text-slate-600 text-slate-700 dark:text-slate-200"
                       />
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     </div>
@@ -1450,11 +1450,11 @@ const MidiToTextConverter: React.FC = () => {
                 </div>
 
                 {/* Render Table Events */}
-                <div className="bg-white border border-slate-200/60 rounded-3xl overflow-hidden shadow-sm">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
+                    <table className="w-full text-left text-xs border-collapse min-w-[540px]">
                       <thead>
-                        <tr className="bg-slate-100 text-slate-500 font-bold uppercase tracking-wider border-b border-slate-200">
+                        <tr className="bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
                           <th className="py-3 px-4 w-20">タイム (秒)</th>
                           <th className="py-3 px-3 w-16">TICK</th>
                           <th className="py-3 px-2 w-12 text-center">TR</th>
@@ -1463,35 +1463,35 @@ const MidiToTextConverter: React.FC = () => {
                           <th className="py-3 px-4">詳細内容</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 font-mono">
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 font-mono tabular-nums">
                         {paginatedEvents.length > 0 ? (
                           paginatedEvents.map(ev => {
                             let detail = '';
-                            let badgeClass = 'bg-slate-100 text-slate-600';
+                            let badgeClass = 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
 
                             if (ev.type === 'note_on') {
                               detail = `ノートON: ${ev.noteName} (MIDI: ${ev.note}), ベロシティ: ${ev.velocity}`;
-                              badgeClass = 'bg-green-100/70 text-green-700 font-bold';
+                              badgeClass = 'bg-green-100/70 dark:bg-green-950/60 text-green-700 dark:text-green-300 font-bold';
                             } else if (ev.type === 'note_off') {
                               detail = `ノートOFF: ${ev.noteName} (MIDI: ${ev.note})`;
-                              badgeClass = 'bg-slate-100 text-slate-500';
+                              badgeClass = 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400';
                             } else if (ev.type === 'cc') {
                               const ccName = CC_NAMES[ev.controller || 0] || 'Unknown CC';
                               detail = `コントロール#${ev.controller} (${ccName}): 値 ${ev.value}`;
-                              badgeClass = 'bg-blue-100/70 text-blue-700';
+                              badgeClass = 'bg-blue-100/70 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300';
                             } else if (ev.type === 'pc') {
                               const instName = GM_INSTRUMENTS[ev.program || 0] || 'Unknown Instrument';
                               detail = `音色変更: #${ev.program} (${instName})`;
-                              badgeClass = 'bg-purple-100/70 text-purple-700';
+                              badgeClass = 'bg-purple-100/70 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300';
                             } else if (ev.type === 'pitch_bend') {
                               detail = `ピッチベンド: ${ev.pitch} (中央: 8192)`;
-                              badgeClass = 'bg-amber-100/70 text-amber-700';
+                              badgeClass = 'bg-amber-100/70 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300';
                             } else if (ev.type === 'meta') {
                               detail = `「${ev.metaName}」 ${ev.text}`;
-                              badgeClass = 'bg-pink-100/70 text-pink-700';
+                              badgeClass = 'bg-pink-100/70 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300';
                             } else if (ev.type === 'sysex') {
                               detail = `システム・エクスクルーシブ (${ev.data?.length || 0} bytes)`;
-                              badgeClass = 'bg-slate-100 text-slate-700 border border-slate-200';
+                              badgeClass = 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700';
                             }
 
                             // Dynamic highlighting during active playhead!
@@ -1502,24 +1502,24 @@ const MidiToTextConverter: React.FC = () => {
                             return (
                               <tr 
                                 key={ev.id} 
-                                className={`transition-colors hover:bg-slate-50/50 ${isAtPlayhead ? 'bg-indigo-50/60 font-bold border-l-2 border-indigo-500' : ''}`}
+                                className={`transition-colors hover:bg-slate-50/50 dark:hover:bg-slate-800/40 ${isAtPlayhead ? 'bg-indigo-50/60 dark:bg-indigo-950/50 font-bold border-l-2 border-indigo-500' : ''}`}
                               >
-                                <td className="py-2.5 px-4 text-slate-500 font-bold">{ev.timeSec.toFixed(4)}s</td>
-                                <td className="py-2.5 px-3 text-slate-400">{ev.tick}</td>
-                                <td className="py-2.5 px-2 text-center text-slate-500">{ev.track + 1}</td>
-                                <td className="py-2.5 px-2 text-center text-slate-400 font-bold">{ev.channel !== undefined ? ev.channel + 1 : '-'}</td>
+                                <td className="py-2.5 px-4 text-slate-500 dark:text-slate-400 font-bold">{ev.timeSec.toFixed(4)}s</td>
+                                <td className="py-2.5 px-3 text-slate-400 dark:text-slate-500">{ev.tick}</td>
+                                <td className="py-2.5 px-2 text-center text-slate-500 dark:text-slate-400">{ev.track + 1}</td>
+                                <td className="py-2.5 px-2 text-center text-slate-400 dark:text-slate-500 font-bold">{ev.channel !== undefined ? ev.channel + 1 : '-'}</td>
                                 <td className="py-2.5 px-4">
-                                  <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wide ${badgeClass}`}>
+                                  <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wide whitespace-nowrap ${badgeClass}`}>
                                     {ev.type.replace('_', ' ')}
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-4 text-slate-700 break-words max-w-sm">{detail}</td>
+                                <td className="py-2.5 px-4 text-slate-700 dark:text-slate-200 break-words max-w-sm">{detail}</td>
                               </tr>
                             );
                           })
                         ) : (
                           <tr>
-                            <td colSpan={6} className="py-12 text-center text-slate-400 font-sans font-bold">
+                            <td colSpan={6} className="py-12 text-center text-slate-400 dark:text-slate-500 font-sans font-bold">
                               フィルタ条件に一致するMIDIイベントがありません
                             </td>
                           </tr>
@@ -1530,23 +1530,23 @@ const MidiToTextConverter: React.FC = () => {
 
                   {/* Pagination controller */}
                   {pageCount > 1 && (
-                    <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-bold text-slate-500 font-sans">
+                    <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4 text-xs font-bold text-slate-500 dark:text-slate-400 font-sans tabular-nums">
                       <span>
                         全 {filteredEvents.length} 件 | {currentPage} / {pageCount} ページ
                       </span>
 
-                      <div className="flex gap-1.5">
+                      <div className="flex flex-wrap justify-center gap-1.5">
                         <button
                           disabled={currentPage === 1}
                           onClick={() => handlePageChange(1)}
-                          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 disabled:opacity-40 transition-colors"
+                          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400 disabled:opacity-40 transition-colors"
                         >
                           最初
                         </button>
                         <button
                           disabled={currentPage === 1}
                           onClick={() => handlePageChange(currentPage - 1)}
-                          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 disabled:opacity-40 transition-colors"
+                          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400 disabled:opacity-40 transition-colors"
                         >
                           前へ
                         </button>
@@ -1561,31 +1561,31 @@ const MidiToTextConverter: React.FC = () => {
                             const val = parseInt(e.target.value);
                             if (val >= 1 && val <= pageCount) handlePageChange(val);
                           }}
-                          className="w-12 text-center bg-white border border-slate-200 rounded-lg py-1 px-1.5 text-xs outline-none focus:border-indigo-400"
+                          className="w-12 text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg py-1 px-1.5 text-xs outline-none focus:border-indigo-400"
                         />
 
                         <button
                           disabled={currentPage === pageCount}
                           onClick={() => handlePageChange(currentPage + 1)}
-                          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 disabled:opacity-40 transition-colors"
+                          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400 disabled:opacity-40 transition-colors"
                         >
                           次へ
                         </button>
                         <button
                           disabled={currentPage === pageCount}
                           onClick={() => handlePageChange(pageCount)}
-                          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 disabled:opacity-40 transition-colors"
+                          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-400 disabled:opacity-40 transition-colors"
                         >
                           最後
                         </button>
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <span className="text-slate-400">表示数:</span>
+                        <span className="text-slate-400 dark:text-slate-500">表示数:</span>
                         <select
                           value={itemsPerPage}
                           onChange={(e) => { setItemsPerPage(parseInt(e.target.value)); setCurrentPage(1); }}
-                          className="bg-white border border-slate-200 rounded-lg py-1 px-1.5 text-xs outline-none focus:border-indigo-400"
+                          className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg py-1 px-1.5 text-xs outline-none focus:border-indigo-400"
                         >
                           <option value={50}>50件</option>
                           <option value={100}>100件</option>
@@ -1600,19 +1600,19 @@ const MidiToTextConverter: React.FC = () => {
 
               {/* Download / Export Options (Right 1 Col) */}
               <div className="space-y-6">
-                <div className="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-3xl p-6 shadow-xl border border-slate-800">
+                <div className="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-3xl p-5 sm:p-6 shadow-xl border border-slate-800">
                   <h3 className="text-lg font-extrabold flex items-center gap-2 mb-4">
                     <FileText className="w-5 h-5 text-indigo-400" />
                     テキスト出力＆保存
                   </h3>
-                  <p className="text-slate-300 text-xs leading-relaxed mb-6">
+                  <p className="text-slate-300 text-xs leading-relaxed mb-6 tabular-nums">
                     フィルタで絞り込んだ {filteredEvents.length} 個のMIDIイベントを、ご希望のデータフォーマットで書き込み・出力します。
                   </p>
 
                   <div className="space-y-3">
                     <button
                       onClick={() => handleDownload('text')}
-                      className="w-full bg-slate-800 hover:bg-slate-750 border border-slate-700/50 hover:border-indigo-500/50 text-white text-xs font-bold py-3.5 px-4 rounded-xl transition-all flex items-center justify-between group"
+                      className="w-full bg-slate-800 hover:bg-slate-700/80 border border-slate-700/50 hover:border-indigo-500/50 text-white text-xs font-bold py-3.5 px-4 rounded-xl transition-all flex items-center justify-between group"
                     >
                       <div className="flex items-center gap-2.5">
                         <span className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-400 group-hover:bg-indigo-500 group-hover:text-white transition-colors">
@@ -1620,74 +1620,74 @@ const MidiToTextConverter: React.FC = () => {
                         </span>
                         <div>
                           <p className="font-extrabold text-left">標準テキスト形式 (.txt)</p>
-                          <p className="text-[10px] text-slate-400 font-normal">読みやすいタイムテーブル表記</p>
+                          <p className="text-[10px] text-slate-400 font-normal text-left">読みやすいタイムテーブル表記</p>
                         </div>
                       </div>
-                      <Download className="w-4 h-4 text-slate-500 group-hover:text-indigo-400 transition-colors" />
+                      <Download className="w-4 h-4 text-slate-500 group-hover:text-indigo-400 transition-colors shrink-0" />
                     </button>
 
                     <button
                       onClick={() => handleDownload('csv')}
-                      className="w-full bg-slate-800 hover:bg-slate-750 border border-slate-700/50 hover:border-indigo-500/50 text-white text-xs font-bold py-3.5 px-4 rounded-xl transition-all flex items-center justify-between group"
+                      className="w-full bg-slate-800 hover:bg-slate-700/80 border border-slate-700/50 hover:border-indigo-500/50 text-white text-xs font-bold py-3.5 px-4 rounded-xl transition-all flex items-center justify-between group"
                     >
                       <div className="flex items-center gap-2.5">
-                        <span className="p-1.5 rounded-lg bg-green-500/10 text-green-400 group-hover:bg-green-50 group-hover:text-white transition-colors">
+                        <span className="p-1.5 rounded-lg bg-green-500/10 text-green-400 group-hover:bg-green-500 group-hover:text-white transition-colors">
                           <Download className="w-4 h-4" />
                         </span>
                         <div>
                           <p className="font-extrabold text-left">互換CSVファイル (.csv)</p>
-                          <p className="text-[10px] text-slate-400 font-normal">Excel、スプレッドシートへの貼り付けに</p>
+                          <p className="text-[10px] text-slate-400 font-normal text-left">Excel、スプレッドシートへの貼り付けに</p>
                         </div>
                       </div>
-                      <Download className="w-4 h-4 text-slate-500 group-hover:text-green-450 transition-colors" />
+                      <Download className="w-4 h-4 text-slate-500 group-hover:text-green-400 transition-colors shrink-0" />
                     </button>
 
                     <button
                       onClick={() => handleDownload('midicsv')}
-                      className="w-full bg-slate-800 hover:bg-slate-750 border border-slate-700/50 hover:border-indigo-500/50 text-white text-xs font-bold py-3.5 px-4 rounded-xl transition-all flex items-center justify-between group"
+                      className="w-full bg-slate-800 hover:bg-slate-700/80 border border-slate-700/50 hover:border-indigo-500/50 text-white text-xs font-bold py-3.5 px-4 rounded-xl transition-all flex items-center justify-between group"
                     >
                       <div className="flex items-center gap-2.5">
-                        <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-400 group-hover:bg-amber-50 group-hover:text-white transition-colors">
+                        <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-400 group-hover:bg-amber-500 group-hover:text-white transition-colors">
                           <Layers className="w-4 h-4" />
                         </span>
                         <div>
                           <p className="font-extrabold text-left">midicsv 互換フォーマット (.csv)</p>
-                          <p className="text-[10px] text-slate-400 font-normal">一般的なMIDI/CSV相互変換ツール仕様</p>
+                          <p className="text-[10px] text-slate-400 font-normal text-left">一般的なMIDI/CSV相互変換ツール仕様</p>
                         </div>
                       </div>
-                      <Download className="w-4 h-4 text-slate-500 group-hover:text-amber-400 transition-colors" />
+                      <Download className="w-4 h-4 text-slate-500 group-hover:text-amber-400 transition-colors shrink-0" />
                     </button>
 
                     <button
                       onClick={() => handleDownload('json')}
-                      className="w-full bg-slate-800 hover:bg-slate-750 border border-slate-700/50 hover:border-indigo-500/50 text-white text-xs font-bold py-3.5 px-4 rounded-xl transition-all flex items-center justify-between group"
+                      className="w-full bg-slate-800 hover:bg-slate-700/80 border border-slate-700/50 hover:border-indigo-500/50 text-white text-xs font-bold py-3.5 px-4 rounded-xl transition-all flex items-center justify-between group"
                     >
                       <div className="flex items-center gap-2.5">
-                        <span className="p-1.5 rounded-lg bg-purple-500/10 text-purple-400 group-hover:bg-purple-50 group-hover:text-white transition-colors">
+                        <span className="p-1.5 rounded-lg bg-purple-500/10 text-purple-400 group-hover:bg-purple-500 group-hover:text-white transition-colors">
                           <FileText className="w-4 h-4" />
                         </span>
                         <div>
                           <p className="font-extrabold text-left">JSONオブジェクト配列 (.json)</p>
-                          <p className="text-[10px] text-slate-400 font-normal">プログラミング・Web開発への組み込み用</p>
+                          <p className="text-[10px] text-slate-400 font-normal text-left">プログラミング・Web開発への組み込み用</p>
                         </div>
                       </div>
-                      <Download className="w-4 h-4 text-slate-500 group-hover:text-purple-400 transition-colors" />
+                      <Download className="w-4 h-4 text-slate-500 group-hover:text-purple-400 transition-colors shrink-0" />
                     </button>
 
                     <button
                       onClick={() => handleDownload('yaml')}
-                      className="w-full bg-slate-800 hover:bg-slate-750 border border-slate-700/50 hover:border-indigo-500/50 text-white text-xs font-bold py-3.5 px-4 rounded-xl transition-all flex items-center justify-between group"
+                      className="w-full bg-slate-800 hover:bg-slate-700/80 border border-slate-700/50 hover:border-indigo-500/50 text-white text-xs font-bold py-3.5 px-4 rounded-xl transition-all flex items-center justify-between group"
                     >
                       <div className="flex items-center gap-2.5">
-                        <span className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400 group-hover:bg-rose-50 group-hover:text-white transition-colors">
+                        <span className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400 group-hover:bg-rose-500 group-hover:text-white transition-colors">
                           <FileText className="w-4 h-4" />
                         </span>
                         <div>
                           <p className="font-extrabold text-left">YAML データファイル (.yaml)</p>
-                          <p className="text-[10px] text-slate-400 font-normal">構造化されたキレイな文書定義形式</p>
+                          <p className="text-[10px] text-slate-400 font-normal text-left">構造化されたキレイな文書定義形式</p>
                         </div>
                       </div>
-                      <Download className="w-4 h-4 text-slate-500 group-hover:text-rose-450 transition-colors" />
+                      <Download className="w-4 h-4 text-slate-500 group-hover:text-rose-400 transition-colors shrink-0" />
                     </button>
                   </div>
 
@@ -1710,23 +1710,23 @@ const MidiToTextConverter: React.FC = () => {
                 </div>
 
                 {/* Technical Note / Explanation card */}
-                <div className="bg-slate-50 border border-slate-100 rounded-3xl p-6">
-                  <h4 className="font-bold text-slate-700 mb-3 flex items-center gap-2 text-sm">
+                <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-3xl p-5 sm:p-6">
+                  <h4 className="font-bold text-slate-700 dark:text-slate-200 mb-3 flex items-center gap-2 text-sm">
                     <Settings className="w-4 h-4" />
                     ツールチップ ＆ 技術情報
                   </h4>
-                  <ul className="text-xs text-slate-500 space-y-2.5 list-disc list-inside leading-relaxed">
+                  <ul className="text-xs text-slate-500 dark:text-slate-400 space-y-2.5 list-disc list-inside leading-relaxed">
                     <li>
-                      <span className="font-bold text-slate-700">再生ピッチ:</span> 内蔵シンセは標準平均律 (A4 = 440Hz) に準拠します。
+                      <span className="font-bold text-slate-700 dark:text-slate-200">再生ピッチ:</span> 内蔵シンセは標準平均律 (A4 = 440Hz) に準拠します。
                     </li>
                     <li>
-                      <span className="font-bold text-slate-700">変量長 quantity (VLQ):</span> MIDIでのデルタタイム計算に完全にネイティブ対応。テンポの追従はリアルタイムで行われます。
+                      <span className="font-bold text-slate-700 dark:text-slate-200">変量長 quantity (VLQ):</span> MIDIでのデルタタイム計算に完全にネイティブ対応。テンポの追従はリアルタイムで行われます。
                     </li>
                     <li>
-                      <span className="font-bold text-slate-700">ファイルサイズ制限:</span> ブラウザ上での処理となるため、数MB、約数十万音までのファイルのロードを推奨します。
+                      <span className="font-bold text-slate-700 dark:text-slate-200">ファイルサイズ制限:</span> ブラウザ上での処理となるため、数MB、約数十万音までのファイルのロードを推奨します。
                     </li>
                     <li>
-                      <span className="font-bold text-slate-700">ランニング・ステータス:</span> SMFで頻出するイベント省略圧縮に完全対応、正確にバグなく復元します。
+                      <span className="font-bold text-slate-700 dark:text-slate-200">ランニング・ステータス:</span> SMFで頻出するイベント省略圧縮に完全対応、正確にバグなく復元します。
                     </li>
                   </ul>
                 </div>
@@ -1737,20 +1737,20 @@ const MidiToTextConverter: React.FC = () => {
 
         {/* Warning messages */}
         {error && (
-          <div className="mt-6 p-4 bg-red-50 border border-red-100 rounded-2xl flex items-center gap-3 text-red-700 text-sm font-bold animate-fade-in">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+          <div className="mt-6 p-4 bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/50 rounded-2xl flex items-center gap-3 text-red-700 dark:text-red-300 text-sm font-bold animate-fade-in">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
             {error}
           </div>
         )}
       </div>
 
       {/* Helpful Instructions footer */}
-      <div className="bg-slate-50 p-6 border-t border-slate-100">
-        <h4 className="font-bold text-slate-700 mb-2 flex items-center gap-2 text-sm">
+      <div className="bg-slate-50 dark:bg-slate-800/40 p-5 sm:p-6 border-t border-slate-100 dark:border-slate-800">
+        <h4 className="font-bold text-slate-700 dark:text-slate-200 mb-2 flex items-center gap-2 text-sm">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="16" y2="12"/><line x1="12" x2="12" y1="8" y2="8"/></svg>
           MIDI TEXT について
         </h4>
-        <p className="text-xs text-slate-500 leading-relaxed">
+        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
           MIDIファイル (.mid) は音声波形ではなく電子楽器の演奏情報を記録したバイナリデータです。本ツールは、このバイナリデータを「人間が読み書きできる文字列（テキスト）」へと逆パースします。シーケンサーのデバッグ、演奏情報のデータ抽出・解析、プログラムへの記述貼り付け、DTM用のイベントリスト分析にお役立てください。
         </p>
       </div>

@@ -39,15 +39,15 @@ const CircleButton: React.FC<{
 }> = ({ onClick, disabled, color, size = 'lg', icon }) => {
   
   const colorMap = {
-    teal: 'bg-teal-500 hover:bg-teal-600 text-white shadow-teal-200',
-    amber: 'bg-amber-500 hover:bg-amber-600 text-white shadow-amber-200',
-    rose: 'bg-rose-500 hover:bg-rose-600 text-white shadow-rose-200',
-    slate: 'bg-slate-200 hover:bg-slate-300 text-slate-600 shadow-slate-200',
-    indigo: 'bg-indigo-500 hover:bg-indigo-600 text-white shadow-indigo-200',
+    teal: 'bg-teal-500 hover:bg-teal-600 text-white shadow-teal-200 dark:shadow-none',
+    amber: 'bg-amber-500 hover:bg-amber-600 text-white shadow-amber-200 dark:shadow-none',
+    rose: 'bg-rose-500 hover:bg-rose-600 text-white shadow-rose-200 dark:shadow-none',
+    slate: 'bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 shadow-slate-200 dark:shadow-none',
+    indigo: 'bg-indigo-500 hover:bg-indigo-600 text-white shadow-indigo-200 dark:shadow-none',
   };
 
-  const dim = size === 'lg' ? 'w-20 h-20' : 'w-16 h-16';
-  const iconSize = size === 'lg' ? 32 : 24;
+  const dim = size === 'lg' ? 'w-16 h-16 sm:w-20 sm:h-20' : 'w-14 h-14 sm:w-16 sm:h-16';
+  const iconSize = size === 'lg' ? 30 : 22;
 
   return (
     <button
@@ -58,7 +58,7 @@ const CircleButton: React.FC<{
         ${colorMap[color]}
       `}
     >
-      {React.cloneElement(icon as React.ReactElement, { width: iconSize, height: iconSize })}
+      {React.cloneElement(icon as React.ReactElement<any>, { width: iconSize, height: iconSize })}
     </button>
   );
 };
@@ -90,11 +90,11 @@ const Clock: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[260px] sm:min-h-[300px] bg-white rounded-3xl p-4 sm:p-8 md:p-10 shadow-lg border border-slate-100 max-w-full overflow-hidden">
-      <div className="text-sm sm:text-xl md:text-2xl text-slate-500 font-bold mb-4 sm:mb-6 bg-slate-50 px-4 sm:px-8 py-1.5 sm:py-2 rounded-full border border-slate-200 text-center">
+    <div className="flex flex-col items-center justify-center min-h-[240px] sm:min-h-[300px] bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-8 md:p-10 shadow-lg border border-slate-100 dark:border-slate-800 max-w-full overflow-hidden transition-colors">
+      <div className="text-sm sm:text-xl md:text-2xl text-slate-500 dark:text-slate-300 font-bold mb-4 sm:mb-6 bg-slate-50 dark:bg-slate-800 px-4 sm:px-8 py-1.5 sm:py-2 rounded-full border border-slate-200 dark:border-slate-700 text-center">
         {formatDate(now)}
       </div>
-      <div className="text-4xl sm:text-7xl md:text-8xl lg:text-9xl font-bold text-slate-800 tracking-wider font-mono tabular-nums text-center select-none">
+      <div className="text-4xl sm:text-7xl md:text-8xl font-bold text-slate-800 dark:text-slate-100 tracking-wider font-mono tabular-nums text-center select-none">
         {formatTime(now)}
       </div>
     </div>
@@ -181,10 +181,10 @@ const Timer: React.FC = () => {
   const strokeDashoffset = 283 - (283 * progress) / 100;
 
   return (
-    <div className="flex flex-col items-center bg-white rounded-3xl p-4 sm:p-8 shadow-lg border border-slate-100 max-w-full overflow-hidden">
+    <div className="flex flex-col items-center bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-8 shadow-lg border border-slate-100 dark:border-slate-800 max-w-full overflow-hidden transition-colors">
        <div className="relative w-56 h-56 sm:w-72 sm:h-72 md:w-80 md:h-80 mb-6 sm:mb-8 flex items-center justify-center">
          {/* Ring Background */}
-         <div className="absolute inset-0 rounded-full border-[6px] border-slate-100"></div>
+         <div className="absolute inset-0 rounded-full border-[6px] border-slate-100 dark:border-slate-800"></div>
 
          <svg className="absolute inset-0 w-full h-full transform -rotate-90" viewBox="0 0 100 100">
             <circle 
@@ -198,15 +198,15 @@ const Timer: React.FC = () => {
          
          <div className="z-10 text-center">
             {isRunning ? (
-                <div className="text-5xl sm:text-6xl md:text-7xl font-bold text-slate-800 font-mono tracking-tighter">
+                <div className="text-5xl sm:text-6xl md:text-7xl font-bold text-slate-800 dark:text-slate-100 font-mono tabular-nums tracking-tighter">
                     {formatTime(timeLeft)}
                 </div>
             ) : (
                 <div className="flex items-center justify-center gap-1.5 sm:gap-2">
-                   <div className="flex flex-col items-center bg-slate-50 rounded-xl p-1.5 sm:p-2 border border-slate-200">
+                   <div className="flex flex-col items-center bg-slate-50 dark:bg-slate-800 rounded-xl p-1.5 sm:p-2 border border-slate-200 dark:border-slate-700">
                        <input 
                          type="number" 
-                         className="w-16 sm:w-20 text-center text-3xl sm:text-4xl font-bold bg-transparent border-none focus:ring-0 text-slate-700 outline-none p-0.5 sm:p-1"
+                         className="w-16 sm:w-20 text-center text-3xl sm:text-4xl font-bold bg-transparent border-none focus:ring-0 text-slate-700 dark:text-slate-100 tabular-nums outline-none p-0.5 sm:p-1"
                          value={Math.floor(timeLeft / 60)}
                          onChange={(e) => {
                              const min = Math.max(0, parseInt(e.target.value) || 0);
@@ -218,11 +218,11 @@ const Timer: React.FC = () => {
                        />
                        <span className="text-[9px] sm:text-[10px] font-bold text-slate-400">MIN</span>
                    </div>
-                   <span className="text-2xl sm:text-3xl font-bold text-slate-300 pb-3 sm:pb-4">:</span>
-                   <div className="flex flex-col items-center bg-slate-50 rounded-xl p-1.5 sm:p-2 border border-slate-200">
+                   <span className="text-2xl sm:text-3xl font-bold text-slate-300 dark:text-slate-600 pb-3 sm:pb-4">:</span>
+                   <div className="flex flex-col items-center bg-slate-50 dark:bg-slate-800 rounded-xl p-1.5 sm:p-2 border border-slate-200 dark:border-slate-700">
                        <input 
                          type="number" 
-                         className="w-16 sm:w-20 text-center text-3xl sm:text-4xl font-bold bg-transparent border-none focus:ring-0 text-slate-700 outline-none p-0.5 sm:p-1"
+                         className="w-16 sm:w-20 text-center text-3xl sm:text-4xl font-bold bg-transparent border-none focus:ring-0 text-slate-700 dark:text-slate-100 tabular-nums outline-none p-0.5 sm:p-1"
                          value={timeLeft % 60}
                          onChange={(e) => {
                              const sec = Math.max(0, Math.min(59, parseInt(e.target.value) || 0));
@@ -272,7 +272,7 @@ const Timer: React.FC = () => {
               <button 
                   key={p.label}
                   onClick={() => setPreset(p.val)}
-                  className="py-2.5 sm:py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-600 hover:bg-teal-50 hover:text-teal-600 hover:border-teal-200 transition-all text-xs sm:text-sm font-bold shadow-sm"
+                  className="py-2.5 sm:py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 hover:text-teal-600 dark:hover:text-teal-300 hover:border-teal-200 dark:hover:border-teal-800 transition-all text-xs sm:text-sm font-bold shadow-sm"
               >
                   {p.label}
               </button>
@@ -288,7 +288,7 @@ const Timer: React.FC = () => {
               <button 
                   key={p.label}
                   onClick={() => addTime(p.val)}
-                  className="py-2 bg-transparent border border-slate-200 rounded-xl text-teal-600 hover:bg-slate-50 transition-colors text-xs font-bold"
+                  className="py-2 bg-transparent border border-slate-200 dark:border-slate-700 rounded-xl text-teal-600 dark:text-teal-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-xs font-bold"
               >
                   {p.label}
               </button>
@@ -391,19 +391,19 @@ const Pomodoro: React.FC = () => {
   const strokeDashoffset = 283 - (283 * progress) / 100;
 
   return (
-    <div className="flex flex-col items-center bg-white rounded-3xl p-8 shadow-lg border border-slate-100">
-      <div className="mb-8 flex gap-3 bg-slate-100 p-1.5 rounded-full shadow-inner">
-        <span className={`px-6 py-2 rounded-full text-sm font-bold transition-all shadow-sm ${mode === 'work' ? 'bg-rose-500 text-white shadow-rose-300' : 'text-slate-400 hover:text-slate-600'}`}>
+    <div className="flex flex-col items-center bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-8 shadow-lg border border-slate-100 dark:border-slate-800 max-w-full overflow-hidden transition-colors">
+      <div className="mb-6 sm:mb-8 flex gap-2 sm:gap-3 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-full shadow-inner">
+        <span className={`px-4 sm:px-6 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-bold transition-all shadow-sm ${mode === 'work' ? 'bg-rose-500 text-white shadow-rose-300 dark:shadow-none' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`}>
           集中タイム
         </span>
-        <span className={`px-6 py-2 rounded-full text-sm font-bold transition-all shadow-sm ${mode === 'break' ? 'bg-emerald-500 text-white shadow-emerald-300' : 'text-slate-400 hover:text-slate-600'}`}>
+        <span className={`px-4 sm:px-6 py-1.5 sm:py-2 rounded-full text-xs sm:text-sm font-bold transition-all shadow-sm ${mode === 'break' ? 'bg-emerald-500 text-white shadow-emerald-300 dark:shadow-none' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`}>
           休憩タイム
         </span>
       </div>
 
-      <div className="relative w-72 h-72 md:w-80 md:h-80 mb-8 flex items-center justify-center">
+      <div className="relative w-56 h-56 sm:w-72 sm:h-72 md:w-80 md:h-80 mb-6 sm:mb-8 flex items-center justify-center">
          {/* Background Track */}
-         <div className="absolute inset-0 rounded-full border-[6px] border-slate-100"></div>
+         <div className="absolute inset-0 rounded-full border-[6px] border-slate-100 dark:border-slate-800"></div>
 
          <svg className="absolute inset-0 w-full h-full transform -rotate-90" viewBox="0 0 100 100">
             <circle 
@@ -416,7 +416,7 @@ const Pomodoro: React.FC = () => {
          </svg>
          
          <div className="z-10 text-center">
-            <div className="text-6xl md:text-7xl font-bold text-slate-800 font-mono tracking-tighter">
+            <div className="text-5xl sm:text-6xl md:text-7xl font-bold text-slate-800 dark:text-slate-100 font-mono tabular-nums tracking-tighter">
                 {formatTime(timeLeft)}
             </div>
             <div className={`text-xs font-bold mt-2 uppercase tracking-widest ${mode === 'work' ? 'text-rose-400' : 'text-emerald-400'}`}>
@@ -425,7 +425,7 @@ const Pomodoro: React.FC = () => {
          </div>
       </div>
 
-      <div className="flex gap-6 mb-8">
+      <div className="flex gap-4 sm:gap-6 mb-6 sm:mb-8">
         <CircleButton 
             onClick={toggleTimer}
             color={isRunning ? 'slate' : 'indigo'}
@@ -443,11 +443,11 @@ const Pomodoro: React.FC = () => {
       </div>
 
       {/* Settings Panel */}
-      <div className="w-full max-w-sm bg-slate-50 rounded-2xl p-4 border border-slate-200 mb-6">
+      <div className="w-full max-w-sm bg-slate-50 dark:bg-slate-800/70 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 mb-6">
          <h4 className="text-xs font-bold text-slate-400 mb-3 text-center uppercase tracking-wider">Settings</h4>
          <div className="flex gap-4">
             <div className="flex-1">
-               <label className="block text-xs font-bold text-slate-500 mb-1 pl-1">集中 (分)</label>
+               <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 pl-1">集中 (分)</label>
                <input 
                  type="number" 
                  min="1"
@@ -455,11 +455,11 @@ const Pomodoro: React.FC = () => {
                  value={workMinutes}
                  onChange={(e) => setWorkMinutes(Math.max(1, parseInt(e.target.value) || 25))}
                  disabled={isRunning}
-                 className="w-full text-center p-3 rounded-xl border border-white bg-white font-bold text-slate-700 shadow-sm focus:border-rose-400 focus:ring-2 focus:ring-rose-100 outline-none disabled:opacity-50"
+                 className="w-full text-center p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-slate-700 dark:text-slate-100 tabular-nums shadow-sm focus:border-rose-400 focus:ring-2 focus:ring-rose-100 outline-none disabled:opacity-50"
                />
             </div>
             <div className="flex-1">
-               <label className="block text-xs font-bold text-slate-500 mb-1 pl-1">休憩 (分)</label>
+               <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1 pl-1">休憩 (分)</label>
                <input 
                  type="number" 
                  min="1"
@@ -467,15 +467,15 @@ const Pomodoro: React.FC = () => {
                  value={breakMinutes}
                  onChange={(e) => setBreakMinutes(Math.max(1, parseInt(e.target.value) || 5))}
                  disabled={isRunning}
-                 className="w-full text-center p-3 rounded-xl border border-white bg-white font-bold text-slate-700 shadow-sm focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 outline-none disabled:opacity-50"
+                 className="w-full text-center p-2.5 sm:p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-slate-700 dark:text-slate-100 tabular-nums shadow-sm focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 outline-none disabled:opacity-50"
                />
             </div>
          </div>
       </div>
 
-      <div className="bg-white px-6 py-3 rounded-2xl border border-slate-200 text-slate-500 text-sm font-bold flex items-center gap-2 shadow-sm">
+      <div className="bg-white dark:bg-slate-800 px-6 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300 text-sm font-bold flex items-center gap-2 shadow-sm">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-amber-500"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-2.34"/><path d="M14 14.66V17c0 .55.45 1 1 1h2c.55 0 1-.45 1-1v-2.34"/><path d="M18 9V5a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v4Z"/></svg>
-        完了したサイクル: <span className="text-indigo-600 text-lg">{cycles}</span>
+        完了したサイクル: <span className="text-indigo-600 dark:text-indigo-400 text-lg tabular-nums">{cycles}</span>
       </div>
     </div>
   );
@@ -531,23 +531,23 @@ const Stopwatch: React.FC = () => {
         const centi = Math.floor((ms % 1000) / 10);
         
         return (
-            <div className="font-mono tabular-nums flex items-baseline justify-center text-slate-800">
-              <span className="text-6xl md:text-7xl font-bold w-[1.8em] text-right">{String(min).padStart(2, '0')}</span>
-              <span className="text-4xl md:text-5xl font-bold text-slate-300 mx-1">:</span>
-              <span className="text-6xl md:text-7xl font-bold w-[1.8em] text-right">{String(sec).padStart(2, '0')}</span>
-              <span className="text-4xl md:text-5xl font-bold text-slate-300 mx-1">.</span>
-              <span className="text-4xl md:text-5xl font-bold text-teal-500 w-[1.5em] text-left">{String(centi).padStart(2, '0')}</span>
+            <div className="font-mono tabular-nums flex items-baseline justify-center text-slate-800 dark:text-slate-100">
+              <span className="text-4xl sm:text-6xl md:text-7xl font-bold w-[1.8em] text-right">{String(min).padStart(2, '0')}</span>
+              <span className="text-2xl sm:text-4xl md:text-5xl font-bold text-slate-300 dark:text-slate-600 mx-1">:</span>
+              <span className="text-4xl sm:text-6xl md:text-7xl font-bold w-[1.8em] text-right">{String(sec).padStart(2, '0')}</span>
+              <span className="text-2xl sm:text-4xl md:text-5xl font-bold text-slate-300 dark:text-slate-600 mx-1">.</span>
+              <span className="text-2xl sm:text-4xl md:text-5xl font-bold text-teal-500 dark:text-teal-400 w-[1.5em] text-left">{String(centi).padStart(2, '0')}</span>
             </div>
         );
     };
 
     return (
-        <div className="flex flex-col items-center bg-white rounded-3xl p-8 shadow-lg border border-slate-100 min-h-[400px]">
-            <div className="flex-1 flex items-center justify-center mb-10 w-full">
+        <div className="flex flex-col items-center bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-8 shadow-lg border border-slate-100 dark:border-slate-800 min-h-[360px] sm:min-h-[400px] max-w-full overflow-hidden transition-colors">
+            <div className="flex-1 flex items-center justify-center mb-8 sm:mb-10 w-full">
                 {formatTime(elapsed)}
             </div>
 
-            <div className="flex gap-6 mb-8">
+            <div className="flex items-center gap-4 sm:gap-6 mb-8">
                  {!isRunning ? (
                     <CircleButton 
                         onClick={handleStart}
@@ -579,7 +579,7 @@ const Stopwatch: React.FC = () => {
             {/* Laps */}
             <div className="w-full max-w-sm max-h-40 overflow-y-auto pr-2 custom-scrollbar">
                 {laps.map((lap, i) => (
-                    <div key={i} className="flex justify-between items-center py-2 border-b border-slate-100 last:border-0 text-slate-600 font-mono font-bold">
+                    <div key={i} className="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800 last:border-0 text-slate-600 dark:text-slate-300 font-mono tabular-nums font-bold">
                         <span className="text-xs text-slate-400">LAP {laps.length - i}</span>
                         <span>{String(Math.floor(lap / 60000)).padStart(2,'0')}:{String(Math.floor((lap % 60000) / 1000)).padStart(2,'0')}.{String(Math.floor((lap % 1000) / 10)).padStart(2,'0')}</span>
                     </div>
@@ -594,17 +594,17 @@ const TimeManager: React.FC = () => {
 
   return (
     <div className="animate-fade-in-up">
-      <div className="text-center mb-8">
-        <h2 className="text-3xl font-bold text-slate-800 mb-2 flex items-center justify-center gap-3">
+      <div className="text-center mb-6 sm:mb-8">
+        <h2 className="text-2xl sm:text-3xl font-bold text-slate-800 dark:text-slate-100 mb-2 flex items-center justify-center gap-3">
           時間管理ツール
-          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-teal-500"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-teal-500"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
         </h2>
-        <p className="text-slate-500">
+        <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400">
           時計、タイマー、ポモドーロ、ストップウォッチをひとつに。
         </p>
       </div>
 
-      <div className="flex justify-center mb-10">
+      <div className="flex justify-center mb-6 sm:mb-10">
         <Tabs 
           activeTab={activeTab}
           onChange={setActiveTab}
@@ -614,7 +614,7 @@ const TimeManager: React.FC = () => {
             { id: 'pomodoro', label: 'ポモドーロ', icon: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a9 9 0 0 0-9 9v1a9 9 0 0 0 18 0v-1a9 9 0 0 0-9-9Z"/><path d="M12 2v6"/><path d="M12 12h.01"/></svg> },
             { id: 'stopwatch', label: 'ストップウォッチ', icon: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> },
           ]}
-          className="bg-slate-100/50 border border-slate-200 shadow-sm"
+          className="bg-slate-100/80 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 shadow-sm"
         />
       </div>
 

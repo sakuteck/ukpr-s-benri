@@ -134,22 +134,22 @@ const MathDrillGenerator: React.FC = () => {
     <div className="animate-fade-in-up">
       {/* Screen Only UI */}
       <div className="print:hidden">
-        <div className="text-center mb-8">
-          <h2 className="text-3xl font-bold text-slate-800 mb-2 flex items-center justify-center gap-3">
+        <div className="text-center mb-6 sm:mb-8">
+          <h2 className="text-2xl sm:text-3xl font-bold text-slate-800 dark:text-slate-100 mb-2 flex items-center justify-center gap-3">
             100マス計算メーカー
-            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-cyan-500"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h6"/><path d="M11 5v4"/><path d="M8 12h6"/></svg>
+            <svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-cyan-500"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h6"/><path d="M11 5v4"/><path d="M8 12h6"/></svg>
           </h2>
-          <p className="text-slate-500">
+          <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400">
             算数ドリルの定番、100マス計算プリントを自動生成します。<br/>
             画面で確認して、印刷またはPDFとして保存できます。
           </p>
         </div>
 
-        <div className="bg-white rounded-3xl p-6 shadow-xl shadow-slate-200 border border-slate-100 mb-8">
-          <div className="grid md:grid-cols-2 gap-8">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 md:p-8 shadow-xl shadow-slate-200/70 dark:shadow-none border border-slate-100 dark:border-slate-800 mb-8 transition-colors">
+          <div className="grid md:grid-cols-2 gap-6 sm:gap-8">
             <div>
-               <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
-                 <span className="bg-cyan-100 text-cyan-600 w-6 h-6 flex items-center justify-center rounded text-xs">1</span>
+               <h3 className="font-bold text-slate-700 dark:text-slate-100 mb-4 flex items-center gap-2">
+                 <span className="bg-cyan-100 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400 w-6 h-6 flex items-center justify-center rounded text-xs">1</span>
                  計算の種類
                </h3>
                <div className="flex gap-2 mb-6">
@@ -159,8 +159,8 @@ const MathDrillGenerator: React.FC = () => {
                      onClick={() => setOperator(op)}
                      className={`flex-1 py-3 text-xl font-bold rounded-xl border-2 transition-all ${
                        operator === op 
-                       ? 'border-cyan-500 bg-cyan-50 text-cyan-600 shadow-md' 
-                       : 'border-slate-200 text-slate-400 hover:border-cyan-300 hover:bg-slate-50'
+                       ? 'border-cyan-500 bg-cyan-50 dark:bg-cyan-950/50 text-cyan-600 dark:text-cyan-300 shadow-md' 
+                       : 'border-slate-200 dark:border-slate-700 text-slate-400 hover:border-cyan-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                      }`}
                    >
                      {op}
@@ -168,8 +168,8 @@ const MathDrillGenerator: React.FC = () => {
                  ))}
                </div>
 
-               <h3 className="font-bold text-slate-700 mb-4 flex items-center gap-2">
-                 <span className="bg-cyan-100 text-cyan-600 w-6 h-6 flex items-center justify-center rounded text-xs">2</span>
+               <h3 className="font-bold text-slate-700 dark:text-slate-100 mb-4 flex items-center gap-2">
+                 <span className="bg-cyan-100 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400 w-6 h-6 flex items-center justify-center rounded text-xs">2</span>
                  数値の範囲設定
                </h3>
                
@@ -177,53 +177,53 @@ const MathDrillGenerator: React.FC = () => {
                  <div>
                    <label className="text-xs font-bold text-slate-400 block mb-1">たての数字 (左側)</label>
                    <div className="flex items-center gap-2">
-                     <input type="number" value={rowMin} onChange={e => setRowMin(Number(e.target.value))} className="w-20 p-2 border rounded text-center" />
+                     <input type="number" value={rowMin} onChange={e => setRowMin(Number(e.target.value))} className="w-20 p-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg text-center font-bold tabular-nums outline-none focus:border-cyan-500" />
                      <span className="text-slate-400">~</span>
-                     <input type="number" value={rowMax} onChange={e => setRowMax(Number(e.target.value))} className="w-20 p-2 border rounded text-center" />
+                     <input type="number" value={rowMax} onChange={e => setRowMax(Number(e.target.value))} className="w-20 p-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg text-center font-bold tabular-nums outline-none focus:border-cyan-500" />
                    </div>
                  </div>
                  <div>
                     <label className="text-xs font-bold text-slate-400 block mb-1">よこの数字 (上側)</label>
                     <div className="flex items-center gap-2">
-                     <input type="number" value={colMin} onChange={e => setColMin(Number(e.target.value))} className="w-20 p-2 border rounded text-center" />
+                     <input type="number" value={colMin} onChange={e => setColMin(Number(e.target.value))} className="w-20 p-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg text-center font-bold tabular-nums outline-none focus:border-cyan-500" />
                      <span className="text-slate-400">~</span>
-                     <input type="number" value={colMax} onChange={e => setColMax(Number(e.target.value))} className="w-20 p-2 border rounded text-center" />
+                     <input type="number" value={colMax} onChange={e => setColMax(Number(e.target.value))} className="w-20 p-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg text-center font-bold tabular-nums outline-none focus:border-cyan-500" />
                    </div>
                  </div>
                </div>
 
-               <div className="mb-6 space-y-2">
+               <div className="mb-4 md:mb-0 space-y-2">
                  <h4 className="text-xs font-bold text-slate-400 mb-2">オプション</h4>
                  
-                 <label className="flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-slate-50 transition-colors">
+                 <label className="flex items-center gap-2.5 cursor-pointer p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                     <input 
                       type="checkbox" 
                       checked={uniqueNumbers} 
                       onChange={e => setUniqueNumbers(e.target.checked)}
-                      className="w-5 h-5 accent-cyan-500" 
+                      className="w-5 h-5 accent-cyan-500 shrink-0" 
                     />
-                    <span className="text-sm text-slate-600">数字を重複させない (範囲不足時は補充)</span>
+                    <span className="text-sm text-slate-600 dark:text-slate-300">数字を重複させない (範囲不足時は補充)</span>
                  </label>
 
-                 <label className="flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-slate-50 transition-colors">
+                 <label className="flex items-center gap-2.5 cursor-pointer p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                     <input 
                       type="checkbox" 
                       checked={excludeZero} 
                       onChange={e => setExcludeZero(e.target.checked)}
-                      className="w-5 h-5 accent-cyan-500" 
+                      className="w-5 h-5 accent-cyan-500 shrink-0" 
                     />
-                    <span className="text-sm text-slate-600">0を含めない (割り算の練習などに)</span>
+                    <span className="text-sm text-slate-600 dark:text-slate-300">0を含めない (割り算の練習などに)</span>
                  </label>
 
                  {operator === '-' && (
-                   <label className="flex items-center gap-2 cursor-pointer p-2 rounded-lg hover:bg-slate-50 transition-colors">
+                   <label className="flex items-center gap-2.5 cursor-pointer p-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                      <input 
                        type="checkbox" 
                        checked={avoidNegative} 
                        onChange={e => setAvoidNegative(e.target.checked)}
-                       className="w-5 h-5 accent-cyan-500" 
+                       className="w-5 h-5 accent-cyan-500 shrink-0" 
                      />
-                     <div className="text-sm text-slate-600">
+                     <div className="text-sm text-slate-600 dark:text-slate-300">
                        答えがマイナスにならないように注釈
                        <p className="text-xs text-slate-400">※「大きい数から小さい数を引く」</p>
                      </div>
@@ -235,7 +235,7 @@ const MathDrillGenerator: React.FC = () => {
             <div className="flex flex-col justify-end">
                <button 
                  onClick={generateDrill}
-                 className="w-full bg-cyan-500 text-white font-bold py-4 rounded-xl shadow-lg shadow-cyan-200 hover:bg-cyan-600 transition-all active:scale-95 flex items-center justify-center gap-2 mb-4"
+                 className="w-full bg-cyan-500 text-white font-bold py-4 rounded-xl shadow-lg shadow-cyan-200 dark:shadow-none hover:bg-cyan-600 transition-all active:scale-95 flex items-center justify-center gap-2 mb-4"
                >
                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 21h5v-5"/></svg>
                  問題を作成する
@@ -244,23 +244,23 @@ const MathDrillGenerator: React.FC = () => {
                <div className="flex flex-col gap-3">
                  <button 
                    onClick={handlePrint}
-                   className="w-full bg-slate-800 text-white font-bold py-3 rounded-xl hover:bg-slate-700 transition-all flex items-center justify-center gap-2"
+                   className="w-full bg-slate-800 dark:bg-slate-700 text-white font-bold py-3 rounded-xl hover:bg-slate-700 dark:hover:bg-slate-600 transition-all flex items-center justify-center gap-2"
                  >
                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
                    印刷 / PDF保存
                  </button>
                  
-                 <div className="grid grid-cols-2 gap-3">
+                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <button 
                       onClick={() => handleDownloadCsv(false)}
-                      className="bg-white border-2 border-slate-200 text-slate-600 font-bold py-2 rounded-xl hover:bg-slate-50 transition-all flex items-center justify-center gap-2 text-sm"
+                      className="bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold py-2.5 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all flex items-center justify-center gap-2 text-sm"
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
                       CSV (問題のみ)
                     </button>
                     <button 
                       onClick={() => handleDownloadCsv(true)}
-                      className="bg-white border-2 border-slate-200 text-slate-600 font-bold py-2 rounded-xl hover:bg-slate-50 transition-all flex items-center justify-center gap-2 text-sm"
+                      className="bg-white dark:bg-slate-800 border-2 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-bold py-2.5 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-700 transition-all flex items-center justify-center gap-2 text-sm"
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16.5 13a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>
                       CSV (解答付き)
@@ -272,18 +272,18 @@ const MathDrillGenerator: React.FC = () => {
         </div>
       </div>
 
-      {/* Drill Preview & Print Area */}
+      {/* Drill Preview & Print Area - Always paper-white for print fidelity */}
       {drillData && (
-        <div className="bg-white p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl shadow-lg print:shadow-none print:w-full print:p-0 print:m-0 w-full max-w-3xl mx-auto font-serif print:font-serif overflow-hidden">
+        <div className="bg-white text-slate-900 p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl shadow-lg print:shadow-none print:w-full print:p-0 print:m-0 w-full max-w-3xl mx-auto font-serif print:font-serif overflow-hidden">
            <style>{`
              @media print {
                @page { margin: 1cm; size: A4 portrait; }
-               body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+               body { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #ffffff !important; color: #000000 !important; }
              }
            `}</style>
            <div className="mb-4 sm:mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-end border-b-2 border-black pb-2 gap-2">
-             <h1 className="text-xl sm:text-2xl font-bold font-sans">100マス計算 ({drillData.operator})</h1>
-             <div className="text-left sm:text-right text-xs sm:text-sm">
+             <h1 className="text-xl sm:text-2xl font-bold font-sans text-black">100マス計算 ({drillData.operator})</h1>
+             <div className="text-left sm:text-right text-xs sm:text-sm text-black">
                <div>日付: ____ / ____ / ____</div>
                <div className="mt-1">タイム: ______ 分 ______ 秒</div>
                <div className="mt-1">点数: ______ / 100</div>
@@ -291,21 +291,21 @@ const MathDrillGenerator: React.FC = () => {
            </div>
            
            {drillData.operator === '-' && avoidNegative && (
-             <div className="text-xs text-right mb-2 text-slate-500">※大きい数から小さい数を引いて計算してください</div>
+             <div className="text-xs text-right mb-2 text-slate-600">※大きい数から小さい数を引いて計算してください</div>
            )}
            {drillData.operator === '÷' && (
-             <div className="text-xs text-right mb-2 text-slate-500">※あまりがあれば、あまりも書いてください</div>
+             <div className="text-xs text-right mb-2 text-slate-600">※あまりがあれば、あまりも書いてください</div>
            )}
 
            <div className="overflow-x-auto pb-3 -mx-2 sm:mx-0 px-2 sm:px-0">
-             <table className="w-full border-collapse border-2 border-black text-center min-w-[340px]">
+             <table className="w-full border-collapse border-2 border-black text-center text-black min-w-[340px]">
                <thead>
                  <tr>
-                   <th className="border border-black bg-slate-200 min-w-[28px] sm:min-w-[40px] h-8 sm:h-11 md:h-12 text-base sm:text-xl print:bg-slate-100 font-sans">
+                   <th className="border border-black bg-slate-200 min-w-[28px] sm:min-w-[40px] h-8 sm:h-11 md:h-12 text-base sm:text-xl print:bg-slate-100 font-sans text-black">
                      {drillData.operator}
                    </th>
                    {drillData.cols.map((col, i) => (
-                     <th key={i} className="border border-black bg-slate-100 min-w-[28px] sm:min-w-[40px] h-8 sm:h-11 md:h-12 text-xs sm:text-lg font-bold print:bg-white font-sans">
+                     <th key={i} className="border border-black bg-slate-100 min-w-[28px] sm:min-w-[40px] h-8 sm:h-11 md:h-12 text-xs sm:text-lg font-bold tabular-nums print:bg-white font-sans text-black">
                        {col}
                      </th>
                    ))}
@@ -314,11 +314,11 @@ const MathDrillGenerator: React.FC = () => {
                <tbody>
                  {drillData.rows.map((row, i) => (
                    <tr key={i}>
-                     <th className="border border-black bg-slate-100 h-8 sm:h-11 md:h-12 text-xs sm:text-lg font-bold print:bg-white font-sans">
+                     <th className="border border-black bg-slate-100 h-8 sm:h-11 md:h-12 text-xs sm:text-lg font-bold tabular-nums print:bg-white font-sans text-black">
                        {row}
                      </th>
                      {drillData.cols.map((_, j) => (
-                       <td key={j} className="border border-black h-8 sm:h-11 md:h-12"></td>
+                       <td key={j} className="border border-black h-8 sm:h-11 md:h-12 bg-white"></td>
                      ))}
                    </tr>
                  ))}

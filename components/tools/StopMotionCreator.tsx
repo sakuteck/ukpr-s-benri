@@ -272,52 +272,52 @@ const StopMotionCreator: React.FC = () => {
   };
 
   return (
-    <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden animate-fade-in flex flex-col min-h-[550px] md:h-[calc(100vh-12rem)]">
-      <div className="p-4 sm:p-6 border-b border-slate-100 bg-gradient-to-r from-rose-50 to-white flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shrink-0">
+    <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden animate-fade-in flex flex-col min-h-[550px] md:h-[calc(100dvh-12rem)]">
+      <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 bg-gradient-to-r from-rose-50 to-white dark:from-rose-950/30 dark:to-slate-900 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shrink-0">
         <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-800 flex items-center gap-2">
-            <Film className="text-rose-500" />
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+            <Film className="text-rose-500 dark:text-rose-400" />
             こまどりアニメ作成
           </h2>
-          <p className="text-slate-500 mt-1 text-xs sm:text-sm">
+          <p className="text-slate-500 dark:text-slate-400 mt-1 text-xs sm:text-sm">
             写真を並べて、自分だけのストップモーションアニメーションを作ろう。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full md:w-auto">
-          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-sm relative">
-            <Film size={16} className="text-slate-400" />
-            <span className="text-xs sm:text-sm font-bold text-slate-600">形式:</span>
+          <div className="flex items-center gap-2 bg-white dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm relative">
+            <Film size={16} className="text-slate-400 dark:text-slate-500" />
+            <span className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300">形式:</span>
             <select 
               value={format} 
               onChange={(e) => setFormat(e.target.value as any)}
-              className={`text-xs sm:text-sm font-bold outline-none bg-transparent ${formatSupported ? 'text-indigo-600' : 'text-amber-500'}`}
+              className={`text-xs sm:text-sm font-bold outline-none bg-transparent ${formatSupported ? 'text-indigo-600 dark:text-indigo-400' : 'text-amber-500'}`}
             >
-              <option value="webm">WebM</option>
-              <option value="mp4">MP4</option>
-              <option value="mov">MOV</option>
+              <option value="webm" className="dark:bg-slate-900">WebM</option>
+              <option value="mp4" className="dark:bg-slate-900">MP4</option>
+              <option value="mov" className="dark:bg-slate-900">MOV</option>
             </select>
             {!formatSupported && (
-              <div className="absolute -top-10 left-0 bg-amber-500 text-white text-[10px] px-2 py-1 rounded-md whitespace-nowrap shadow-lg">
+              <div className="absolute -top-10 left-0 bg-amber-500 text-white text-[10px] px-2 py-1 rounded-md whitespace-nowrap shadow-lg z-20">
                 ブラウザが{format.toUpperCase()}形式をサポートしていません。WebMで保存されます。
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-sm">
-            <Clock size={16} className="text-slate-400" />
-            <span className="text-xs sm:text-sm font-bold text-slate-600">FPS:</span>
+          <div className="flex items-center gap-2 bg-white dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
+            <Clock size={16} className="text-slate-400 dark:text-slate-500" />
+            <span className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300">FPS:</span>
             <input 
               type="number" 
               min="1" 
               max="60" 
               value={fps} 
               onChange={(e) => setFps(Number(e.target.value))}
-              className="w-10 sm:w-12 text-center text-xs sm:text-sm font-bold outline-none text-indigo-600"
+              className="w-10 sm:w-12 text-center text-xs sm:text-sm font-bold tabular-nums outline-none bg-transparent text-indigo-600 dark:text-indigo-400"
             />
           </div>
           <button
             onClick={exportVideo}
             disabled={frames.length === 0 || isExporting}
-            className="flex-1 md:flex-initial flex items-center justify-center gap-2 px-4 sm:px-6 py-2 sm:py-2.5 bg-rose-500 text-white rounded-xl font-bold hover:bg-rose-600 transition-all shadow-md sm:shadow-lg shadow-rose-200 disabled:bg-slate-300 disabled:shadow-none text-xs sm:text-sm"
+            className="flex-1 md:flex-initial flex items-center justify-center gap-2 px-4 sm:px-6 py-2 sm:py-2.5 bg-rose-500 text-white rounded-xl font-bold hover:bg-rose-600 transition-all shadow-md sm:shadow-lg shadow-rose-200 dark:shadow-rose-950/40 disabled:bg-slate-300 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 disabled:shadow-none text-xs sm:text-sm tabular-nums"
           >
             {isExporting ? (
               <>
@@ -336,7 +336,7 @@ const StopMotionCreator: React.FC = () => {
 
       <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
         {/* Preview Area */}
-        <div className="flex-1 bg-slate-900 flex flex-col items-center justify-center p-4 sm:p-8 relative min-h-[300px]">
+        <div className="flex-1 bg-slate-900 dark:bg-slate-950 flex flex-col items-center justify-center p-4 sm:p-8 relative min-h-[260px] sm:min-h-[300px]">
           <div className="w-full max-w-4xl aspect-video bg-black rounded-2xl shadow-2xl overflow-hidden relative group">
             <canvas 
               ref={previewCanvasRef} 
@@ -348,33 +348,36 @@ const StopMotionCreator: React.FC = () => {
             {frames.length === 0 && (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-500 gap-3 sm:gap-4 p-4 text-center">
                 <ImageIcon size={48} className="opacity-20" />
-                <p className="text-xs sm:text-sm font-medium">右側の「＋」から写真を追加してください</p>
+                <p className="text-xs sm:text-sm font-medium">タイムラインの「＋」から写真を追加してください</p>
               </div>
             )}
 
-            <div className="absolute bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-3 sm:gap-4 bg-black/50 backdrop-blur-md px-4 sm:px-6 py-2 sm:py-3 rounded-2xl opacity-90 sm:opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="absolute bottom-3 sm:bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-3 sm:gap-4 bg-black/60 backdrop-blur-md px-4 sm:px-6 py-2 sm:py-3 rounded-2xl opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
               <button 
-                onClick={() => setCurrentFrameIndex(prev => (prev - 1 + frames.length) % frames.length)}
+                onClick={() => frames.length > 0 && setCurrentFrameIndex(prev => (prev - 1 + frames.length) % frames.length)}
                 className="p-1.5 sm:p-2 text-white hover:bg-white/20 rounded-lg transition-colors"
+                aria-label="前のフレーム"
               >
                 <MoveUp className="-rotate-90" size={18} />
               </button>
               <button 
                 onClick={isPlaying ? stopPlayback : startPlayback}
                 className="w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center bg-rose-500 text-white rounded-full hover:scale-105 transition-transform"
+                aria-label={isPlaying ? '一時停止' : '再生'}
               >
                 {isPlaying ? <Pause fill="currentColor" size={18} /> : <Play fill="currentColor" size={18} className="ml-0.5" />}
               </button>
               <button 
-                onClick={() => setCurrentFrameIndex(prev => (prev + 1) % frames.length)}
+                onClick={() => frames.length > 0 && setCurrentFrameIndex(prev => (prev + 1) % frames.length)}
                 className="p-1.5 sm:p-2 text-white hover:bg-white/20 rounded-lg transition-colors"
+                aria-label="次のフレーム"
               >
                 <MoveDown className="-rotate-90" size={18} />
               </button>
             </div>
           </div>
           
-          <div className="mt-4 sm:mt-6 text-slate-400 text-xs sm:text-sm font-medium">
+          <div className="mt-3 sm:mt-6 text-slate-400 text-xs sm:text-sm font-medium tabular-nums">
             フレーム: {frames.length > 0 ? currentFrameIndex + 1 : 0} / {frames.length}
           </div>
 
@@ -383,20 +386,20 @@ const StopMotionCreator: React.FC = () => {
         </div>
 
         {/* Timeline / Frame List */}
-        <div className="w-full md:w-80 border-t md:border-t-0 md:border-l border-slate-100 bg-slate-50 flex flex-col max-h-52 md:max-h-none shrink-0">
-          <div className="p-4 border-b border-slate-200 bg-white flex items-center justify-between">
-            <h3 className="font-bold text-slate-700 flex items-center gap-2">
-              <Layers size={18} className="text-slate-400" />
+        <div className="w-full md:w-80 border-t md:border-t-0 md:border-l border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 flex flex-col max-h-64 md:max-h-none shrink-0">
+          <div className="p-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between">
+            <h3 className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+              <Layers size={18} className="text-slate-400 dark:text-slate-500" />
               タイムライン
             </h3>
-            <label className="cursor-pointer p-1.5 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 transition-colors">
+            <label className="cursor-pointer p-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors" title="写真を追加">
               <Plus size={18} />
               <input type="file" multiple accept="image/*" onChange={handleFileUpload} className="hidden" />
             </label>
           </div>
 
           <div 
-            className="flex-1 overflow-y-auto p-4 space-y-3"
+            className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5 sm:space-y-3"
             onDragOver={(e) => e.preventDefault()}
             onDrop={onDrop}
           >
@@ -408,35 +411,40 @@ const StopMotionCreator: React.FC = () => {
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, scale: 0.9 }}
                   className={`
-                    flex items-center gap-3 p-2 rounded-xl border transition-all group
-                    ${currentFrameIndex === index ? 'bg-rose-50 border-rose-200 ring-2 ring-rose-100' : 'bg-white border-slate-200 hover:border-slate-300'}
+                    flex items-center gap-3 p-2 rounded-xl border transition-all group cursor-pointer
+                    ${currentFrameIndex === index
+                      ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-500/50 ring-2 ring-rose-100 dark:ring-rose-500/20'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'}
                   `}
                   onClick={() => setCurrentFrameIndex(index)}
                 >
-                  <div className="w-16 h-12 bg-slate-100 rounded-lg overflow-hidden shrink-0 border border-slate-200">
+                  <div className="w-16 h-12 bg-slate-100 dark:bg-slate-800 rounded-lg overflow-hidden shrink-0 border border-slate-200 dark:border-slate-700">
                     <img src={frame.url} alt={`Frame ${index}`} className="w-full h-full object-cover" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Frame {index + 1}</div>
-                    <div className="text-xs font-medium text-slate-600 truncate">{frame.file.name}</div>
+                    <div className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-tighter tabular-nums">Frame {index + 1}</div>
+                    <div className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">{frame.file.name}</div>
                   </div>
-                  <div className="flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex flex-col gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                     <button 
                       onClick={(e) => { e.stopPropagation(); moveFrame(index, 'up'); }}
-                      className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-indigo-500"
+                      className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-indigo-500 dark:hover:text-indigo-400"
+                      aria-label="上へ移動"
                     >
                       <MoveUp size={14} />
                     </button>
                     <button 
                       onClick={(e) => { e.stopPropagation(); moveFrame(index, 'down'); }}
-                      className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-indigo-500"
+                      className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-indigo-500 dark:hover:text-indigo-400"
+                      aria-label="下へ移動"
                     >
                       <MoveDown size={14} />
                     </button>
                   </div>
                   <button 
                     onClick={(e) => { e.stopPropagation(); removeFrame(frame.id); }}
-                    className="p-1.5 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
+                    className="p-1.5 text-slate-300 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-all"
+                    aria-label="削除"
                   >
                     <Trash2 size={16} />
                   </button>
@@ -445,9 +453,9 @@ const StopMotionCreator: React.FC = () => {
             </AnimatePresence>
 
             {frames.length === 0 && (
-              <div className="h-full flex flex-col items-center justify-center text-center p-8 border-2 border-dashed border-slate-200 rounded-2xl">
-                <Upload size={32} className="text-slate-300 mb-4" />
-                <p className="text-sm text-slate-400 font-medium">
+              <div className="h-full flex flex-col items-center justify-center text-center p-6 sm:p-8 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                <Upload size={32} className="text-slate-300 dark:text-slate-600 mb-3 sm:mb-4" />
+                <p className="text-xs sm:text-sm text-slate-400 dark:text-slate-500 font-medium">
                   写真をドラッグ＆ドロップ<br/>または追加ボタンから
                 </p>
               </div>

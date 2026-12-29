@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useMemo } from 'react';
 import Layout, { TabInfo, NAV_ITEMS } from './components/ui/Layout';
 import MicrowaveCalculator from './components/tools/MicrowaveCalculator';
@@ -19,13 +18,36 @@ import PdfEditor from './components/tools/PdfEditor';
 import StopMotionCreator from './components/tools/StopMotionCreator';
 import SequenceImageGenerator from './components/tools/SequenceImageGenerator';
 import MidiToTextConverter from './components/tools/MidiToTextConverter';
+import MidiPianoPlayer from './components/tools/MidiPianoPlayer';
+import RadiusMeasurer from './components/tools/RadiusMeasurer';
 import { ToolType, ToolCategory } from './types';
+
+const THEME_STORAGE_KEY = 'ukprs-theme';
 
 const App: React.FC = () => {
   const [tabs, setTabs] = useState<TabInfo[]>([
     { id: 'home', tool: ToolType.HOME, label: 'ホーム' }
   ]);
   const [activeTabId, setActiveTabId] = useState<string>('home');
+
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'dark') return true;
+    if (saved === 'light') return false;
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isDarkMode) {
+      root.classList.add('dark');
+      localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    } else {
+      root.classList.remove('dark');
+      localStorage.setItem(THEME_STORAGE_KEY, 'light');
+    }
+  }, [isDarkMode]);
 
   const activeTool = tabs.find(t => t.id === activeTabId)?.tool || ToolType.HOME;
 
@@ -35,7 +57,7 @@ const App: React.FC = () => {
         e.preventDefault();
         const buttons = document.querySelectorAll('button');
         buttons.forEach(b => {
-            if (b.textContent?.includes('Generate')) (b as HTMLButtonElement).click();
+          if (b.textContent?.includes('Generate')) (b as HTMLButtonElement).click();
         });
       }
     };
@@ -94,40 +116,41 @@ const App: React.FC = () => {
 
   const renderContent = () => {
     return (
-        <>
-            {tabs.map(tab => (
-                <div 
-                    key={tab.id} 
-                    style={{ display: activeTabId === tab.id ? 'block' : 'none' }}
-                    className="h-full"
-                >
-                    {tab.tool === ToolType.HOME && <Home onSelectTool={handleSelectTool} />}
-                    {tab.tool === ToolType.TIME_MANAGER && <TimeManager />}
-                    {tab.tool === ToolType.CALENDAR && <SimpleCalendar />}
-                    {tab.tool === ToolType.MICROWAVE && <MicrowaveCalculator />}
-                    {tab.tool === ToolType.MATH_DRILL && <MathDrillGenerator />}
-                    {tab.tool === ToolType.SEAT_CHANGE && <SeatChangeHelper />}
-                    {tab.tool === ToolType.DRIVE_CONVERTER && <DriveLinkConverter />}
-                    {tab.tool === ToolType.SQLITE_MANAGER && <SqliteManager />}
-                    {tab.tool === ToolType.IMAGE_EDITOR && <ImageEditor />}
-                    {tab.tool === ToolType.COLOR_PALETTE && <ColorPaletteGenerator />}
-                    {tab.tool === ToolType.SVG_EDITOR && <SvgEditor />}
-                    {tab.tool === ToolType.SVG_TO_PNG && <SvgToPngConverter />}
-                    {tab.tool === ToolType.PNG_TO_ICO && <PngToIcoConverter />}
-                    {tab.tool === ToolType.GITHUB_SYNC_GENERATOR && <GithubSyncGenerator />}
-                    {tab.tool === ToolType.KANJI_PRACTICE && <KanjiPracticeGenerator />}
-                    {tab.tool === ToolType.PDF_EDITOR && <PdfEditor />}
-                    {tab.tool === ToolType.STOP_MOTION && <StopMotionCreator />}
-                    {tab.tool === ToolType.SEQUENCE_GENERATOR && <SequenceImageGenerator />}
-                    {tab.tool === ToolType.MIDI_TO_TEXT && <MidiToTextConverter />}
-                </div>
-            ))}
-        </>
+      <>
+        {tabs.map(tab => (
+          <div
+            key={tab.id}
+            className={activeTabId === tab.id ? 'block h-full' : 'hidden h-full'}
+          >
+            {tab.tool === ToolType.HOME && <Home onSelectTool={handleSelectTool} />}
+            {tab.tool === ToolType.RADIUS_MEASURER && <RadiusMeasurer />}
+            {tab.tool === ToolType.TIME_MANAGER && <TimeManager />}
+            {tab.tool === ToolType.CALENDAR && <SimpleCalendar />}
+            {tab.tool === ToolType.MICROWAVE && <MicrowaveCalculator />}
+            {tab.tool === ToolType.MATH_DRILL && <MathDrillGenerator />}
+            {tab.tool === ToolType.SEAT_CHANGE && <SeatChangeHelper />}
+            {tab.tool === ToolType.DRIVE_CONVERTER && <DriveLinkConverter />}
+            {tab.tool === ToolType.SQLITE_MANAGER && <SqliteManager />}
+            {tab.tool === ToolType.IMAGE_EDITOR && <ImageEditor />}
+            {tab.tool === ToolType.COLOR_PALETTE && <ColorPaletteGenerator />}
+            {tab.tool === ToolType.SVG_EDITOR && <SvgEditor />}
+            {tab.tool === ToolType.SVG_TO_PNG && <SvgToPngConverter />}
+            {tab.tool === ToolType.PNG_TO_ICO && <PngToIcoConverter />}
+            {tab.tool === ToolType.GITHUB_SYNC_GENERATOR && <GithubSyncGenerator />}
+            {tab.tool === ToolType.KANJI_PRACTICE && <KanjiPracticeGenerator />}
+            {tab.tool === ToolType.PDF_EDITOR && <PdfEditor />}
+            {tab.tool === ToolType.STOP_MOTION && <StopMotionCreator />}
+            {tab.tool === ToolType.SEQUENCE_GENERATOR && <SequenceImageGenerator />}
+            {tab.tool === ToolType.MIDI_TO_TEXT && <MidiToTextConverter />}
+            {tab.tool === ToolType.MIDI_PIANO && <MidiPianoPlayer />}
+          </div>
+        ))}
+      </>
     );
   };
 
   return (
-    <Layout 
+    <Layout
       activeTool={activeTool}
       onSelectTool={handleSelectTool}
       tabs={tabs}
@@ -137,6 +160,8 @@ const App: React.FC = () => {
       onReorderTabs={handleReorderTabs}
       onCloseOtherTabs={handleCloseOtherTabs}
       onCloseAllTabs={handleCloseAllTabs}
+      isDarkMode={isDarkMode}
+      onToggleDarkMode={() => setIsDarkMode(prev => !prev)}
     >
       {renderContent()}
     </Layout>
@@ -149,67 +174,79 @@ const Home: React.FC<{ onSelectTool: (tool: ToolType) => void }> = ({ onSelectTo
 
   const filteredItems = useMemo<typeof NAV_ITEMS>(() => {
     let items = NAV_ITEMS.filter(item => item.id !== ToolType.HOME);
-    
-    if (searchQuery) {
-      items = items.filter(item => 
-        item.label.toLowerCase().includes(searchQuery.toLowerCase())
-      );
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      items = items.filter(item => {
+        const desc = NAV_DESCRIPTIONS[item.id] || '';
+        return item.label.toLowerCase().includes(q) || desc.toLowerCase().includes(q);
+      });
     }
-    
+
     if (activeCategory !== ToolCategory.ALL) {
       items = items.filter(item => item.category === activeCategory);
     }
-    
+
     return items;
   }, [searchQuery, activeCategory]);
 
   const groupedItems = useMemo<Record<string, typeof NAV_ITEMS>>(() => {
     const groups: Record<string, typeof NAV_ITEMS> = {
+      [ToolCategory.GENERAL]: [],
       [ToolCategory.SCHOOL]: [],
-      [ToolCategory.TECH]: [],
-      [ToolCategory.GENERAL]: []
+      [ToolCategory.TECH]: []
     };
-    
+
     filteredItems.forEach(item => {
       if (groups[item.category]) groups[item.category].push(item);
     });
-    
+
     return groups;
   }, [filteredItems]);
 
   return (
     <div className="animate-fade-in">
-      <div className="py-8 md:py-12 mb-4">
-        <h1 className="text-4xl md:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-purple-600 inline-block mb-4">
+      {/* Hero Header */}
+      <div className="py-4 sm:py-7 md:py-10 mb-2 sm:mb-4">
+        <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-indigo-600 to-purple-600 dark:from-indigo-400 dark:to-purple-400 inline-block mb-2 sm:mb-3 tracking-tight">
           UKPR-S便利ツール
         </h1>
-        <p className="text-lg text-slate-600">
-          日々の「ちょっと面倒」を解決する、シンプルで美しいツールたち。
+        <p className="text-sm sm:text-base md:text-lg text-slate-600 dark:text-slate-400 leading-relaxed">
+          日々の「ちょっと面倒」を解決する、PCでもスマホでも使いやすいシンプルツール集。
         </p>
       </div>
 
       {/* Search and Category Filter */}
-      <div className="flex flex-col md:flex-row gap-4 mb-10 items-center justify-between sticky top-16 md:top-20 z-20 py-2 bg-slate-50/80 backdrop-blur-md -mx-4 px-4">
+      <div className="flex flex-col md:flex-row gap-3 mb-8 items-stretch md:items-center justify-between sticky top-13 z-20 py-2.5 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur-md -mx-3 px-3 sm:-mx-5 sm:px-5">
         <div className="relative w-full md:w-80">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input 
-            type="text" 
-            placeholder="ツールを検索..."
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input
+            type="text"
+            placeholder="ツール名や機能で検索..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-white border border-slate-200 shadow-sm rounded-xl py-3 pl-10 pr-4 focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 outline-none transition-all"
+            className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs rounded-xl py-2.5 pl-10 pr-9 text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:focus:border-indigo-400 outline-none transition-all placeholder:text-slate-400"
           />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+              aria-label="検索をクリア"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          )}
         </div>
 
-        <div className="flex bg-white p-1 rounded-xl shadow-sm border border-slate-100 overflow-x-auto max-w-full no-scrollbar">
+        <div className="flex bg-white dark:bg-slate-900 p-1 rounded-xl shadow-2xs border border-slate-200/80 dark:border-slate-800 overflow-x-auto max-w-full no-scrollbar gap-1">
           {Object.values(ToolCategory).map(cat => (
             <button
               key={cat}
               onClick={() => setActiveCategory(cat)}
-              className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-all ${
-                activeCategory === cat 
-                ? 'bg-indigo-500 text-white shadow-md' 
-                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50'
+              className={`min-h-[38px] px-3.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                activeCategory === cat
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               {cat}
@@ -218,29 +255,36 @@ const Home: React.FC<{ onSelectTool: (tool: ToolType) => void }> = ({ onSelectTo
         </div>
       </div>
 
-      <div className="space-y-12">
+      {/* Tool Grid */}
+      <div className="space-y-10 sm:space-y-12">
         {(Object.entries(groupedItems) as [string, typeof NAV_ITEMS][]).map(([category, items]) => {
           if (items.length === 0) return null;
           if (activeCategory !== ToolCategory.ALL && category !== activeCategory) return null;
 
           return (
             <section key={category} className="animate-fade-in">
-              <div className="flex items-center gap-4 mb-6">
-                <h2 className="text-xl font-black text-slate-800 uppercase tracking-widest">{category}</h2>
-                <div className="h-px bg-slate-200 flex-1"></div>
+              <div className="flex items-center gap-3 mb-4 sm:mb-6">
+                <h2 className="text-base sm:text-lg font-black text-slate-800 dark:text-slate-100 tracking-wide">
+                  {category}
+                </h2>
+                <span className="text-xs font-mono font-bold text-slate-400 dark:text-slate-500 tabular-nums">
+                  ({items.length})
+                </span>
+                <div className="h-px bg-slate-200 dark:bg-slate-800 flex-1"></div>
               </div>
-              <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 md:gap-6">
                 {items.map(item => {
-                  const desc = NAV_DESCRIPTIONS[item.id] || "便利なツールです。";
+                  const desc = NAV_DESCRIPTIONS[item.id] || '便利なツールです。';
+                  const theme = getToolThemeClasses(item.id);
                   return (
-                    <ToolCard 
+                    <ToolCard
                       key={item.id}
                       title={item.label}
                       description={desc}
                       onClick={() => onSelectTool(item.id)}
-                      colorClass={getBgColorClass(item.color)}
-                      bgClass={getLightBgColorClass(item.color)}
-                      hoverClass={`hover:shadow-${item.color.split('-')[1]}-500/10 group-hover:${item.color}`}
+                      badgeBg={theme.badgeBg}
+                      glowBg={theme.glowBg}
+                      hoverBorder={theme.hoverBorder}
                       icon={item.icon}
                     />
                   );
@@ -251,14 +295,17 @@ const Home: React.FC<{ onSelectTool: (tool: ToolType) => void }> = ({ onSelectTo
         })}
 
         {filteredItems.length === 0 && (
-          <div className="text-center py-20 bg-white rounded-3xl border border-dashed border-slate-200">
-            <div className="text-slate-300 mb-4 flex justify-center">
-              <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M15 8h.01"/><path d="M12 12h.01"/><path d="M8 8h.01"/></svg>
+          <div className="text-center py-16 px-4 bg-white dark:bg-slate-900 rounded-3xl border border-dashed border-slate-200 dark:border-slate-800">
+            <div className="text-slate-300 dark:text-slate-700 mb-4 flex justify-center">
+              <svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M15 8h.01"/><path d="M12 12h.01"/><path d="M8 8h.01"/></svg>
             </div>
-            <p className="text-slate-500 font-bold">該当するツールが見つかりませんでした。</p>
-            <button 
-              onClick={() => {setSearchQuery(''); setActiveCategory(ToolCategory.ALL);}}
-              className="mt-4 text-indigo-500 font-bold hover:underline"
+            <p className="text-slate-600 dark:text-slate-300 font-bold">該当するツールが見つかりませんでした。</p>
+            <button
+              onClick={() => {
+                setSearchQuery('');
+                setActiveCategory(ToolCategory.ALL);
+              }}
+              className="mt-4 min-h-[40px] px-4 py-2 text-indigo-600 dark:text-indigo-400 font-bold hover:underline cursor-pointer"
             >
               検索条件をクリアする
             </button>
@@ -270,69 +317,159 @@ const Home: React.FC<{ onSelectTool: (tool: ToolType) => void }> = ({ onSelectTo
 };
 
 const NAV_DESCRIPTIONS: Record<string, string> = {
-  [ToolType.GITHUB_SYNC_GENERATOR]: "AI Studioで作ったコードを自動でGitHubに送るPythonスクリプトを生成。",
-  [ToolType.CALENDAR]: "予定や日記を記録。ブラウザ保存に加え、ファイル書き出しにも対応。",
-  [ToolType.TIME_MANAGER]: "時計、タイマー、ストップウォッチをひとつに。プレゼンや勉強に最適。",
-  [ToolType.MICROWAVE]: "500Wの時間を600W用に変換。お弁当や冷凍食品の温めに。",
-  [ToolType.MATH_DRILL]: "算数の基礎練習用プリントを自動生成。PDF保存や印刷も可能。",
-  [ToolType.SEAT_CHANGE]: "席の固定も可能。アニメーション付きの発表モード搭載。",
-  [ToolType.DRIVE_CONVERTER]: "共有リンクを埋め込み用や直接ダウンロード用に変換。",
-  [ToolType.SQLITE_MANAGER]: "DBファイルをブラウザ上で閲覧・クエリ実行。",
-  [ToolType.IMAGE_EDITOR]: "明るさ・コントラスト補正や回転が可能な簡易エディタ。",
-  [ToolType.SVG_EDITOR]: "図形を描画してSVGコードを生成・保存。",
-  [ToolType.SVG_TO_PNG]: "SVGを任意の解像度（px/cm）のPNG画像に変換。",
-  [ToolType.PNG_TO_ICO]: "PNG画像からfavicon（.ico形式）を作成。マルチサイズ対応。",
-  [ToolType.COLOR_PALETTE]: "ランダムまたはロック機能付きで配色を生成。",
-  [ToolType.KANJI_PRACTICE]: "マス目や用紙サイズを自由に指定して、印刷用の漢字練習帳を作成。",
-  [ToolType.PDF_EDITOR]: "PDFの編集、結合、分割、OCR、セキュリティ設定など、あらゆる操作をブラウザ上で完結。",
-  [ToolType.STOP_MOTION]: "複数の写真を繋げて、自分だけのストップモーションアニメーション（動画）を作成。",
-  [ToolType.SEQUENCE_GENERATOR]: "数字や文字の連番画像をまとめて生成。PNG/SVG対応でZIP保存が可能。",
-  [ToolType.MIDI_TO_TEXT]: "MIDIファイルを読み込み、高精度なイベント（音高やタイミング）情報を各種テキスト・CSV・JSON・YAML形式で出力・保存できます。",
+  [ToolType.RADIUS_MEASURER]: '画面上に実寸1cmと基準弧（10cm・75cm等）を表示。目視での絞り込みと手動の数値微調整で曲率半径(R)を測定。',
+  [ToolType.GITHUB_SYNC_GENERATOR]: 'AI Studioで作ったコードを自動でGitHubに送るPythonスクリプトを生成。',
+  [ToolType.CALENDAR]: '予定や日記を記録。ブラウザ保存に加え、ファイル書き出しにも対応。',
+  [ToolType.TIME_MANAGER]: '時計、タイマー、ストップウォッチをひとつに。プレゼンや勉強に最適。',
+  [ToolType.MICROWAVE]: '500Wの時間を600W用に変換。お弁当や冷凍食品の温めに。',
+  [ToolType.MATH_DRILL]: '算数の基礎練習用プリントを自動生成。PDF保存や印刷も可能。',
+  [ToolType.SEAT_CHANGE]: '席の固定も可能。アニメーション付きの発表モード搭載。',
+  [ToolType.DRIVE_CONVERTER]: '共有リンクを埋め込み用や直接ダウンロード用に変換。',
+  [ToolType.SQLITE_MANAGER]: 'DBファイルをブラウザ上で閲覧・クエリ実行。',
+  [ToolType.IMAGE_EDITOR]: '明るさ・コントラスト補正や回転が可能な簡易エディタ。',
+  [ToolType.SVG_EDITOR]: '図形を描画してSVGコードを生成・保存。',
+  [ToolType.SVG_TO_PNG]: 'SVGを任意の解像度（px/cm）のPNG画像に変換。',
+  [ToolType.PNG_TO_ICO]: 'PNG画像からfavicon（.ico形式）を作成。マルチサイズ対応。',
+  [ToolType.COLOR_PALETTE]: 'ランダムまたはロック機能付きで配色を生成。',
+  [ToolType.KANJI_PRACTICE]: 'マス目や用紙サイズを自由に指定して、印刷用の漢字練習帳を作成。',
+  [ToolType.PDF_EDITOR]: 'PDFの編集、結合、分割、OCR、セキュリティ設定など、あらゆる操作をブラウザ上で完結。',
+  [ToolType.STOP_MOTION]: '複数の写真を繋げて、自分だけのストップモーションアニメーション（動画）を作成。',
+  [ToolType.SEQUENCE_GENERATOR]: '数字や文字の連番画像をまとめて生成。PNG/SVG対応でZIP保存が可能。',
+  [ToolType.MIDI_PIANO]: '高品位グランドピアノ音源でMIDIを再生し、GarageBand風の正確なピアノロールと連動鍵盤で表示。',
+  [ToolType.MIDI_TO_TEXT]: 'MIDIファイルを読み込み、高精度なイベント情報を各種テキスト・CSV・JSON・YAML形式で出力・保存。',
 };
 
-const getBgColorClass = (colorText: string) => {
-  const parts = colorText.split('-');
-  if (parts.length < 2) return 'bg-slate-800';
-  const color = parts[1];
-  const weight = parts[2] || '500';
-  return `bg-${color}-${weight}`;
-};
-
-const getLightBgColorClass = (colorText: string) => {
-  const parts = colorText.split('-');
-  if (parts.length < 2) return 'bg-slate-100';
-  const color = parts[1];
-  return `bg-${color}-100`;
+const getToolThemeClasses = (tool: ToolType) => {
+  switch (tool) {
+    case ToolType.RADIUS_MEASURER:
+    case ToolType.MIDI_PIANO:
+      return {
+        badgeBg: 'bg-emerald-600',
+        glowBg: 'bg-emerald-100 dark:bg-emerald-900/30',
+        hoverBorder: 'hover:border-emerald-300 dark:hover:border-emerald-700',
+      };
+    case ToolType.CALENDAR:
+      return {
+        badgeBg: 'bg-violet-500',
+        glowBg: 'bg-violet-100 dark:bg-violet-900/30',
+        hoverBorder: 'hover:border-violet-300 dark:hover:border-violet-700',
+      };
+    case ToolType.TIME_MANAGER:
+      return {
+        badgeBg: 'bg-teal-500',
+        glowBg: 'bg-teal-100 dark:bg-teal-900/30',
+        hoverBorder: 'hover:border-teal-300 dark:hover:border-teal-700',
+      };
+    case ToolType.MICROWAVE:
+    case ToolType.SVG_TO_PNG:
+      return {
+        badgeBg: 'bg-orange-500',
+        glowBg: 'bg-orange-100 dark:bg-orange-900/30',
+        hoverBorder: 'hover:border-orange-300 dark:hover:border-orange-700',
+      };
+    case ToolType.GITHUB_SYNC_GENERATOR:
+      return {
+        badgeBg: 'bg-slate-700 dark:bg-slate-600',
+        glowBg: 'bg-slate-200 dark:bg-slate-800/60',
+        hoverBorder: 'hover:border-slate-400 dark:hover:border-slate-600',
+      };
+    case ToolType.MATH_DRILL:
+      return {
+        badgeBg: 'bg-cyan-500',
+        glowBg: 'bg-cyan-100 dark:bg-cyan-900/30',
+        hoverBorder: 'hover:border-cyan-300 dark:hover:border-cyan-700',
+      };
+    case ToolType.SEAT_CHANGE:
+      return {
+        badgeBg: 'bg-lime-600',
+        glowBg: 'bg-lime-100 dark:bg-lime-900/30',
+        hoverBorder: 'hover:border-lime-300 dark:hover:border-lime-700',
+      };
+    case ToolType.DRIVE_CONVERTER:
+      return {
+        badgeBg: 'bg-blue-500',
+        glowBg: 'bg-blue-100 dark:bg-blue-900/30',
+        hoverBorder: 'hover:border-blue-300 dark:hover:border-blue-700',
+      };
+    case ToolType.SQLITE_MANAGER:
+      return {
+        badgeBg: 'bg-emerald-600',
+        glowBg: 'bg-emerald-100 dark:bg-emerald-900/30',
+        hoverBorder: 'hover:border-emerald-300 dark:hover:border-emerald-700',
+      };
+    case ToolType.IMAGE_EDITOR:
+      return {
+        badgeBg: 'bg-pink-500',
+        glowBg: 'bg-pink-100 dark:bg-pink-900/30',
+        hoverBorder: 'hover:border-pink-300 dark:hover:border-pink-700',
+      };
+    case ToolType.SVG_EDITOR:
+      return {
+        badgeBg: 'bg-amber-500',
+        glowBg: 'bg-amber-100 dark:bg-amber-900/30',
+        hoverBorder: 'hover:border-amber-300 dark:hover:border-amber-700',
+      };
+    case ToolType.COLOR_PALETTE:
+      return {
+        badgeBg: 'bg-purple-500',
+        glowBg: 'bg-purple-100 dark:bg-purple-900/30',
+        hoverBorder: 'hover:border-purple-300 dark:hover:border-purple-700',
+      };
+    case ToolType.KANJI_PRACTICE:
+    case ToolType.PDF_EDITOR:
+      return {
+        badgeBg: 'bg-red-500',
+        glowBg: 'bg-red-100 dark:bg-red-900/30',
+        hoverBorder: 'hover:border-red-300 dark:hover:border-red-700',
+      };
+    case ToolType.STOP_MOTION:
+      return {
+        badgeBg: 'bg-rose-500',
+        glowBg: 'bg-rose-100 dark:bg-rose-900/30',
+        hoverBorder: 'hover:border-rose-300 dark:hover:border-rose-700',
+      };
+    default:
+      return {
+        badgeBg: 'bg-indigo-600',
+        glowBg: 'bg-indigo-100 dark:bg-indigo-900/30',
+        hoverBorder: 'hover:border-indigo-300 dark:hover:border-indigo-700',
+      };
+  }
 };
 
 const ToolCard: React.FC<{
   title: string;
   description: string;
   onClick: () => void;
-  colorClass: string;
-  bgClass: string;
-  hoverClass: string;
+  badgeBg: string;
+  glowBg: string;
+  hoverBorder: string;
   icon: React.ReactNode;
-}> = ({ title, description, onClick, colorClass, bgClass, hoverClass, icon }) => {
+}> = ({ title, description, onClick, badgeBg, glowBg, hoverBorder, icon }) => {
   return (
-    <button 
+    <button
       onClick={onClick}
-      className={`group relative bg-white rounded-3xl p-8 shadow-xl shadow-slate-200/50 border border-slate-100 hover:shadow-2xl transition-all duration-300 text-left overflow-hidden ${hoverClass}`}
+      className={`group relative bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-5 sm:p-6 md:p-7 shadow-sm hover:shadow-xl border border-slate-200/80 dark:border-slate-800 ${hoverBorder} transition-all duration-200 text-left overflow-hidden flex flex-col justify-between cursor-pointer active:scale-[0.99]`}
     >
-      <div className={`absolute top-0 right-0 w-32 h-32 ${bgClass} rounded-full blur-3xl -mr-10 -mt-10 opacity-50 transition-colors`}></div>
-      <div className="relative z-10">
-        <div className={`w-14 h-14 ${colorClass} rounded-2xl flex items-center justify-center text-white mb-6 shadow-lg group-hover:scale-110 transition-transform`}>
-          {React.cloneElement(icon as React.ReactElement, { width: 28, height: 28 })}
+      <div className={`absolute top-0 right-0 w-28 h-28 ${glowBg} rounded-full blur-2xl -mr-8 -mt-8 opacity-60 pointer-events-none transition-opacity group-hover:opacity-90`}></div>
+      <div className="relative z-10 w-full">
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div className={`w-12 h-12 sm:w-13 sm:h-13 ${badgeBg} rounded-2xl flex items-center justify-center text-white shadow-md group-hover:scale-105 transition-transform shrink-0`}>
+            {React.cloneElement(icon as React.ReactElement<any>, { width: 24, height: 24 })}
+          </div>
+          <span className="text-slate-300 dark:text-slate-600 group-hover:text-indigo-500 dark:group-hover:text-indigo-400 group-hover:translate-x-0.5 transition-all mt-1">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          </span>
         </div>
-        <h3 className={`text-2xl font-bold text-slate-800 mb-2 transition-colors`}>
+        <h3 className="text-lg sm:text-xl font-extrabold text-slate-800 dark:text-slate-100 mb-1.5 tracking-tight">
           {title}
         </h3>
-        <p className="text-slate-500 leading-relaxed text-sm">
+        <p className="text-slate-500 dark:text-slate-400 leading-relaxed text-xs sm:text-sm">
           {description}
         </p>
       </div>
     </button>
   );
-}
+};
 
 export default App;

@@ -26,6 +26,7 @@ const KanjiPracticeGenerator: React.FC = () => {
   });
 
   const [isGenerating, setIsGenerating] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const paperDimensions: Record<PaperSize, { width: number; height: number }> = {
     A4: { width: 210, height: 297 },
@@ -114,55 +115,63 @@ const KanjiPracticeGenerator: React.FC = () => {
       }
 
       doc.save(`kanji_practice_${config.paperSize}_${config.rows}x${config.cols}.pdf`);
+      setErrorMessage(null);
     } catch (error) {
       console.error('PDF Generation failed:', error);
-      alert('PDFの作成に失敗しました。');
+      setErrorMessage('PDFの作成に失敗しました。設定を確認して再度お試しください。');
     } finally {
       setIsGenerating(false);
     }
   };
 
   return (
-    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden animate-fade-in">
-      <div className="p-6 border-b border-slate-100 bg-gradient-to-r from-red-50 to-white">
-        <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-red-600"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+    <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 overflow-hidden animate-fade-in transition-colors">
+      <div className="p-5 sm:p-6 border-b border-slate-100 dark:border-slate-800 bg-gradient-to-r from-red-50 to-white dark:from-red-950/30 dark:to-slate-900">
+        <h2 className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-red-600 dark:text-red-400"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
           漢字練習帳作成
         </h2>
-        <p className="text-slate-500 mt-1">
+        <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400 mt-1">
           自分好みのマス目で漢字練習帳をPDFとして作成・ダウンロードできます。
         </p>
       </div>
 
-      <div className="p-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+      <div className="p-5 sm:p-8">
+        {errorMessage && (
+          <div className="mb-6 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-200 text-sm font-bold flex items-center justify-between">
+            <span>{errorMessage}</span>
+            <button onClick={() => setErrorMessage(null)} className="text-xs px-2 py-1 opacity-70 hover:opacity-100">閉じる</button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
           {/* Settings */}
           <div className="space-y-6">
             <div className="space-y-4">
-              <h3 className="font-bold text-slate-700 flex items-center gap-2">
+              <h3 className="font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2">
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.1a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
                 基本設定
               </h3>
               
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-slate-600">行数 (縦)</label>
+                  <label className="text-sm font-medium text-slate-600 dark:text-slate-300">行数 (縦)</label>
                   <input 
                     type="number" 
                     min="1" max="30"
                     value={config.rows}
                     onChange={(e) => setConfig({...config, rows: parseInt(e.target.value) || 1})}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 focus:ring-2 focus:ring-red-100 focus:border-red-400 outline-none transition-all"
+                    className="w-full bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2 font-bold tabular-nums focus:ring-2 focus:ring-red-100 focus:border-red-400 outline-none transition-all"
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-slate-600">列数 (横)</label>
+                  <label className="text-sm font-medium text-slate-600 dark:text-slate-300">列数 (横)</label>
                   <input 
                     type="number" 
                     min="1" max="20"
                     value={config.cols}
                     onChange={(e) => setConfig({...config, cols: parseInt(e.target.value) || 1})}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 focus:ring-2 focus:ring-red-100 focus:border-red-400 outline-none transition-all"
+                    className="w-full bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2 font-bold tabular-nums focus:ring-2 focus:ring-red-100 focus:border-red-400 outline-none transition-all"
                   />
                 </div>
               </div>
@@ -172,30 +181,30 @@ const KanjiPracticeGenerator: React.FC = () => {
                 <div className="flex flex-wrap gap-2">
                   {config.paperSize === 'A4' && (
                     <>
-                      <button onClick={() => setConfig({...config, rows: 10, cols: 8})} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600 border border-transparent hover:border-red-200 transition-all">10x8 (80マス)</button>
-                      <button onClick={() => setConfig({...config, rows: 12, cols: 10})} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600 border border-transparent hover:border-red-200 transition-all">12x10 (120マス)</button>
-                      <button onClick={() => setConfig({...config, rows: 15, cols: 12})} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600 border border-transparent hover:border-red-200 transition-all">15x12 (180マス)</button>
+                      <button onClick={() => setConfig({...config, rows: 10, cols: 8})} className="px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300 border border-transparent hover:border-red-200 dark:hover:border-red-800 transition-all">10x8 (80マス)</button>
+                      <button onClick={() => setConfig({...config, rows: 12, cols: 10})} className="px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300 border border-transparent hover:border-red-200 dark:hover:border-red-800 transition-all">12x10 (120マス)</button>
+                      <button onClick={() => setConfig({...config, rows: 15, cols: 12})} className="px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300 border border-transparent hover:border-red-200 dark:hover:border-red-800 transition-all">15x12 (180マス)</button>
                     </>
                   )}
                   {config.paperSize === 'B5' && (
                     <>
-                      <button onClick={() => setConfig({...config, rows: 10, cols: 7})} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600 border border-transparent hover:border-red-200 transition-all">10x7 (70マス)</button>
-                      <button onClick={() => setConfig({...config, rows: 12, cols: 8})} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600 border border-transparent hover:border-red-200 transition-all">12x8 (96マス)</button>
-                      <button onClick={() => setConfig({...config, rows: 15, cols: 10})} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600 border border-transparent hover:border-red-200 transition-all">15x10 (150マス)</button>
+                      <button onClick={() => setConfig({...config, rows: 10, cols: 7})} className="px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300 border border-transparent hover:border-red-200 dark:hover:border-red-800 transition-all">10x7 (70マス)</button>
+                      <button onClick={() => setConfig({...config, rows: 12, cols: 8})} className="px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300 border border-transparent hover:border-red-200 dark:hover:border-red-800 transition-all">12x8 (96マス)</button>
+                      <button onClick={() => setConfig({...config, rows: 15, cols: 10})} className="px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300 border border-transparent hover:border-red-200 dark:hover:border-red-800 transition-all">15x10 (150マス)</button>
                     </>
                   )}
                   {config.paperSize === 'A5' && (
                     <>
-                      <button onClick={() => setConfig({...config, rows: 8, cols: 5})} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600 border border-transparent hover:border-red-200 transition-all">8x5 (40マス)</button>
-                      <button onClick={() => setConfig({...config, rows: 10, cols: 7})} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600 border border-transparent hover:border-red-200 transition-all">10x7 (70マス)</button>
-                      <button onClick={() => setConfig({...config, rows: 12, cols: 8})} className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600 border border-transparent hover:border-red-200 transition-all">12x8 (96マス)</button>
+                      <button onClick={() => setConfig({...config, rows: 8, cols: 5})} className="px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300 border border-transparent hover:border-red-200 dark:hover:border-red-800 transition-all">8x5 (40マス)</button>
+                      <button onClick={() => setConfig({...config, rows: 10, cols: 7})} className="px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300 border border-transparent hover:border-red-200 dark:hover:border-red-800 transition-all">10x7 (70マス)</button>
+                      <button onClick={() => setConfig({...config, rows: 12, cols: 8})} className="px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300 border border-transparent hover:border-red-200 dark:hover:border-red-800 transition-all">12x8 (96マス)</button>
                     </>
                   )}
                 </div>
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium text-slate-600">用紙サイズ</label>
+                <label className="text-sm font-medium text-slate-600 dark:text-slate-300">用紙サイズ</label>
                 <div className="flex gap-2">
                   {(['A4', 'A5', 'B5'] as PaperSize[]).map(size => (
                     <button
@@ -204,7 +213,7 @@ const KanjiPracticeGenerator: React.FC = () => {
                       className={`flex-1 py-2 rounded-xl text-sm font-bold border transition-all ${
                         config.paperSize === size 
                         ? 'bg-red-500 text-white border-red-500 shadow-md' 
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                       }`}
                     >
                       {size}
@@ -214,8 +223,8 @@ const KanjiPracticeGenerator: React.FC = () => {
               </div>
             </div>
 
-            <div className="space-y-4 pt-4 border-t border-slate-100">
-              <h3 className="font-bold text-slate-700 flex items-center gap-2">
+            <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+              <h3 className="font-bold text-slate-700 dark:text-slate-100 flex items-center gap-2">
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                 表示オプション
               </h3>
@@ -229,9 +238,9 @@ const KanjiPracticeGenerator: React.FC = () => {
                       onChange={(e) => setConfig({...config, showCrossLines: e.target.checked})}
                       className="peer sr-only"
                     />
-                    <div className="w-10 h-6 bg-slate-200 rounded-full peer peer-checked:bg-red-500 transition-all after:content-[''] after:absolute after:top-1 after:left-1 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+                    <div className="w-10 h-6 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:bg-red-500 transition-all after:content-[''] after:absolute after:top-1 after:left-1 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
                   </div>
-                  <span className="text-sm font-medium text-slate-600 group-hover:text-slate-800 transition-colors">中心線を表示</span>
+                  <span className="text-sm font-medium text-slate-600 dark:text-slate-300 group-hover:text-slate-800 dark:group-hover:text-slate-100 transition-colors">中心線を表示</span>
                 </label>
 
                 <label className="flex items-center gap-3 cursor-pointer group">
@@ -242,13 +251,13 @@ const KanjiPracticeGenerator: React.FC = () => {
                       onChange={(e) => setConfig({...config, showReadingBox: e.target.checked})}
                       className="peer sr-only"
                     />
-                    <div className="w-10 h-6 bg-slate-200 rounded-full peer peer-checked:bg-red-500 transition-all after:content-[''] after:absolute after:top-1 after:left-1 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+                    <div className="w-10 h-6 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:bg-red-500 transition-all after:content-[''] after:absolute after:top-1 after:left-1 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
                   </div>
-                  <span className="text-sm font-medium text-slate-600 group-hover:text-slate-800 transition-colors">ふりがな枠を表示</span>
+                  <span className="text-sm font-medium text-slate-600 dark:text-slate-300 group-hover:text-slate-800 dark:group-hover:text-slate-100 transition-colors">ふりがな枠を表示</span>
                 </label>
 
                 {config.showReadingBox && (
-                  <div className="ml-13 flex flex-col gap-2 animate-fade-in">
+                  <div className="pl-2 sm:pl-12 flex flex-col gap-2 animate-fade-in">
                     <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">ふりがな枠の位置</label>
                     <div className="flex gap-2">
                       {(['left', 'right'] as const).map(pos => (
@@ -257,8 +266,8 @@ const KanjiPracticeGenerator: React.FC = () => {
                           onClick={() => setConfig({...config, readingBoxPosition: pos})}
                           className={`flex-1 py-1.5 rounded-lg text-xs font-bold border transition-all ${
                             config.readingBoxPosition === pos 
-                            ? 'bg-slate-800 text-white border-slate-800 shadow-sm' 
-                            : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                            ? 'bg-slate-800 dark:bg-red-600 text-white border-slate-800 dark:border-red-600 shadow-sm' 
+                            : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                           }`}
                         >
                           {pos === 'left' ? '左側' : '右側'}
@@ -273,7 +282,7 @@ const KanjiPracticeGenerator: React.FC = () => {
             <button
               onClick={generatePDF}
               disabled={isGenerating}
-              className="w-full bg-red-600 hover:bg-red-700 disabled:bg-slate-300 text-white font-bold py-4 rounded-2xl shadow-lg shadow-red-200 transition-all flex items-center justify-center gap-2 mt-8"
+              className="w-full bg-red-600 hover:bg-red-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white font-bold py-4 rounded-2xl shadow-lg shadow-red-200 dark:shadow-none transition-all flex items-center justify-center gap-2 mt-8"
             >
               {isGenerating ? (
                 <>
@@ -290,7 +299,7 @@ const KanjiPracticeGenerator: React.FC = () => {
           </div>
 
           {/* Preview */}
-          <div className="bg-slate-50 rounded-2xl p-6 border border-slate-100 flex flex-col items-center justify-center min-h-[400px]">
+          <div className="bg-slate-50 dark:bg-slate-950/60 rounded-2xl p-4 sm:p-6 border border-slate-100 dark:border-slate-800 flex flex-col items-center justify-center min-h-[360px] sm:min-h-[400px]">
             <div className="text-xs text-red-400 mb-4 font-bold uppercase tracking-widest flex items-center gap-1">
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12" y1="16" y2="16"/></svg>
               プレビュー (※正確ではありません)
@@ -339,12 +348,12 @@ const KanjiPracticeGenerator: React.FC = () => {
         </div>
       </div>
 
-      <div className="bg-slate-50 p-6 border-t border-slate-100">
-        <h4 className="font-bold text-slate-700 mb-2 flex items-center gap-2">
+      <div className="bg-slate-50 dark:bg-slate-950/60 p-5 sm:p-6 border-t border-slate-100 dark:border-slate-800">
+        <h4 className="font-bold text-slate-700 dark:text-slate-200 mb-2 flex items-center gap-2">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="16" y2="12"/><line x1="12" x2="12" y1="8" y2="8"/></svg>
           使い方
         </h4>
-        <ul className="text-sm text-slate-500 space-y-1 list-disc list-inside">
+        <ul className="text-sm text-slate-500 dark:text-slate-400 space-y-1 list-disc list-inside">
           <li>行数と列数を指定して、マスの数を調整します。</li>
           <li>用紙サイズ（A4, A5, B5）を選択します。</li>
           <li>中心線やふりがな枠の有無を切り替えられます。</li>

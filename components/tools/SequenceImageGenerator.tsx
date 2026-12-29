@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import JSZip from 'jszip';
+import { zipSync, strToU8 } from 'fflate';
 import { 
   Download, 
   Type, 
@@ -77,6 +77,7 @@ export const SequenceImageGenerator: React.FC = () => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
   const [previewChar, setPreviewChar] = useState('あ');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Synchronize initial kanji selection when level changes
   const currentKankenLevel = useMemo(() => {
@@ -275,13 +276,14 @@ export const SequenceImageGenerator: React.FC = () => {
   // Bulk ZIP download
   const handleDownloadZip = async () => {
     if (currentSequence.length === 0) {
-      alert('書き出す文字が選択されていません。');
+      setErrorMsg('書き出す文字が選択されていません。');
       return;
     }
 
+    setErrorMsg(null);
     setIsGenerating(true);
     setProgress({ current: 0, total: currentSequence.length });
-    const zip = new JSZip();
+    const zipFiles: Record<string, Uint8Array> = {};
     const canvas = document.createElement('canvas');
 
     try {
@@ -293,10 +295,15 @@ export const SequenceImageGenerator: React.FC = () => {
           drawToCanvas(text, canvas);
           const dataUrl = canvas.toDataURL('image/png');
           const base64Data = dataUrl.split(',')[1];
-          zip.file(fileName, base64Data, { base64: true });
+          const binaryStr = atob(base64Data);
+          const bytes = new Uint8Array(binaryStr.length);
+          for (let b = 0; b < binaryStr.length; b++) {
+            bytes[b] = binaryStr.charCodeAt(b);
+          }
+          zipFiles[fileName] = bytes;
         } else {
           const svgContent = generateSvg(text);
-          zip.file(fileName, svgContent);
+          zipFiles[fileName] = strToU8(svgContent);
         }
 
         setProgress({ current: i + 1, total: currentSequence.length });
@@ -307,7 +314,8 @@ export const SequenceImageGenerator: React.FC = () => {
         }
       }
 
-      const content = await zip.generateAsync({ type: 'blob' });
+      const zipped = zipSync(zipFiles, { level: 6 });
+      const content = new Blob([new Uint8Array(zipped)], { type: 'application/zip' });
       const url = URL.createObjectURL(content);
       const link = document.createElement('a');
       link.href = url;
@@ -332,7 +340,7 @@ export const SequenceImageGenerator: React.FC = () => {
       URL.revokeObjectURL(url);
     } catch (error) {
       console.error('Generation failed:', error);
-      alert('生成中にエラーが発生しました。');
+      setErrorMsg('生成中にエラーが発生しました。');
     } finally {
       setIsGenerating(false);
       setProgress({ current: 0, total: 0 });
@@ -370,38 +378,38 @@ export const SequenceImageGenerator: React.FC = () => {
   }, [currentKankenLevel, kanjiSearchQuery]);
 
   return (
-    <div className="max-w-6xl mx-auto p-4 md:p-8 bg-white rounded-3xl shadow-xl border border-slate-100 animate-fade-in font-sans">
+    <div className="max-w-6xl mx-auto p-4 sm:p-6 md:p-8 bg-white dark:bg-slate-900 rounded-3xl shadow-xl dark:shadow-black/30 border border-slate-100 dark:border-slate-800 animate-fade-in font-sans">
       {/* Title Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 pb-6 border-b border-slate-100">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 bg-gradient-to-tr from-indigo-600 to-violet-500 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-indigo-100">
-            <Layers size={28} />
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 pb-6 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex items-start sm:items-center gap-4">
+          <div className="w-12 h-12 sm:w-14 sm:h-14 bg-gradient-to-tr from-indigo-600 to-violet-500 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-indigo-100 dark:shadow-indigo-950/50 shrink-0">
+            <Layers size={26} />
           </div>
           <div>
-            <h2 className="text-2xl md:text-3xl font-black text-slate-800 tracking-tight flex items-center gap-2">
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-slate-800 dark:text-slate-100 tracking-tight flex flex-wrap items-center gap-2">
               連番画像メーカー
-              <span className="text-xs px-2.5 py-1 bg-indigo-50 text-indigo-600 font-bold rounded-full border border-indigo-200">
-                漢検・かな・英数対応
+              <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                · 漢検・かな・英数対応
               </span>
             </h2>
-            <p className="text-slate-500 text-sm mt-1">
+            <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mt-1">
               ひらがな・カタカナ・アルファベット・漢検漢字や数字を、指定した命名ルールでまとめて画像生成・ZIP保存します。
             </p>
           </div>
         </div>
 
-        {/* Quick summary badge */}
-        <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-5 py-3 text-right shrink-0">
-          <span className="text-xs text-slate-400 block font-bold">出力予定枚数</span>
-          <span className="text-2xl font-black text-indigo-600">
-            {currentSequence.length} <span className="text-sm font-bold text-slate-500">枚</span>
+        {/* Quick summary readout */}
+        <div className="bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 rounded-2xl px-5 py-3 text-right shrink-0 self-start md:self-auto">
+          <span className="text-xs text-slate-400 dark:text-slate-500 block font-bold">出力予定枚数</span>
+          <span className="text-2xl font-black text-indigo-600 dark:text-indigo-400 tabular-nums">
+            {currentSequence.length} <span className="text-sm font-bold text-slate-500 dark:text-slate-400">枚</span>
           </span>
         </div>
       </div>
 
       {/* Mode Selector Tabs */}
       <div className="mb-8">
-        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-3">
+        <label className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-3">
           1. 文字の種類を選択
         </label>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
@@ -417,6 +425,7 @@ export const SequenceImageGenerator: React.FC = () => {
               key={item.id}
               onClick={() => {
                 setMode(item.id as CharacterMode);
+                setErrorMsg(null);
                 if (item.id === 'hiragana') {
                   setStartChar('あ');
                   setEndChar('お');
@@ -430,13 +439,13 @@ export const SequenceImageGenerator: React.FC = () => {
               }}
               className={`p-3 rounded-2xl border text-left transition-all relative overflow-hidden ${
                 mode === item.id
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-200 ring-2 ring-indigo-300 ring-offset-1'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-md shadow-indigo-200 dark:shadow-indigo-950/50 ring-2 ring-indigo-300 dark:ring-indigo-500/40 ring-offset-1 dark:ring-offset-slate-900'
+                  : 'bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               <div className="h-6 flex items-center mb-1">{item.renderIcon()}</div>
               <div className="text-sm font-bold truncate">{item.label}</div>
-              <div className={`text-[10px] truncate ${mode === item.id ? 'text-indigo-100' : 'text-slate-400'}`}>
+              <div className={`text-[10px] truncate ${mode === item.id ? 'text-indigo-100' : 'text-slate-400 dark:text-slate-500'}`}>
                 {item.desc}
               </div>
             </button>
@@ -444,38 +453,38 @@ export const SequenceImageGenerator: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid lg:grid-cols-12 gap-8">
+      <div className="grid lg:grid-cols-12 gap-6 sm:gap-8">
         {/* Left Column: Source Configuration & Options */}
         <div className="lg:col-span-7 space-y-6">
 
           {/* MODE: HIRAGANA */}
           {mode === 'hiragana' && (
-            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200/80 space-y-4 animate-fade-in">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black text-slate-700 flex items-center gap-2">
-                  <Type size={16} className="text-indigo-600" /> ひらがな設定
+            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-4 animate-fade-in">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h3 className="text-sm font-black text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                  <Type size={16} className="text-indigo-600 dark:text-indigo-400" /> ひらがな設定
                 </h3>
-                <div className="flex bg-white rounded-xl border border-slate-200 p-1 text-xs font-bold">
+                <div className="flex flex-wrap bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 p-1 text-xs font-bold gap-1">
                   <button
                     onClick={() => setKanaScope('gojuon')}
-                    className={`px-3 py-1 rounded-lg transition-all ${
-                      kanaScope === 'gojuon' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-indigo-600'
+                    className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all ${
+                      kanaScope === 'gojuon' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     五十音 (46字)
                   </button>
                   <button
                     onClick={() => setKanaScope('all')}
-                    className={`px-3 py-1 rounded-lg transition-all ${
-                      kanaScope === 'all' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-indigo-600'
+                    className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all ${
+                      kanaScope === 'all' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     濁音・全文字 (71字)
                   </button>
                   <button
                     onClick={() => setKanaScope('custom_range')}
-                    className={`px-3 py-1 rounded-lg transition-all ${
-                      kanaScope === 'custom_range' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-indigo-600'
+                    className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all ${
+                      kanaScope === 'custom_range' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     範囲指定
@@ -484,31 +493,31 @@ export const SequenceImageGenerator: React.FC = () => {
               </div>
 
               {kanaScope === 'custom_range' ? (
-                <div className="flex items-center gap-4 bg-white p-4 rounded-2xl border border-slate-200">
+                <div className="flex items-center gap-3 sm:gap-4 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
                   <div className="flex-1">
-                    <label className="block text-xs font-bold text-slate-500 mb-1">開始文字</label>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">開始文字</label>
                     <input
                       type="text"
                       maxLength={1}
                       value={startChar}
                       onChange={(e) => setStartChar(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                     />
                   </div>
-                  <ArrowRight className="text-slate-300 mt-5" />
+                  <ArrowRight className="text-slate-300 dark:text-slate-600 mt-5 shrink-0" />
                   <div className="flex-1">
-                    <label className="block text-xs font-bold text-slate-500 mb-1">終了文字</label>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">終了文字</label>
                     <input
                       type="text"
                       maxLength={1}
                       value={endChar}
                       onChange={(e) => setEndChar(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                     />
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {kanaScope === 'gojuon' 
                     ? '「あ」から「ん」までの清音46文字を五十音順（あ行〜わ行）で書き出します。' 
                     : '濁音（が・ざ・だ・ば）、半濁音（ぱ）、拗音（っ・ゃ・ゅ・ょ等）を含むすべてのひらがなを網羅します。'}
@@ -516,13 +525,13 @@ export const SequenceImageGenerator: React.FC = () => {
               )}
 
               {/* Characters chip roll */}
-              <div className="max-h-24 overflow-y-auto p-2.5 bg-white rounded-2xl border border-slate-200 flex flex-wrap gap-1.5 text-xs text-slate-600">
+              <div className="max-h-24 overflow-y-auto p-2.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-wrap gap-1.5 text-xs text-slate-600 dark:text-slate-300">
                 {currentSequence.map((c, i) => (
                   <span 
                     key={i} 
                     onClick={() => setPreviewChar(c)}
                     className={`w-7 h-7 flex items-center justify-center rounded-lg cursor-pointer transition-all ${
-                      previewChar === c ? 'bg-indigo-600 text-white font-bold' : 'bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600'
+                      previewChar === c ? 'bg-indigo-600 text-white font-bold' : 'bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     {c}
@@ -534,32 +543,32 @@ export const SequenceImageGenerator: React.FC = () => {
 
           {/* MODE: KATAKANA */}
           {mode === 'katakana' && (
-            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200/80 space-y-4 animate-fade-in">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black text-slate-700 flex items-center gap-2">
-                  <Type size={16} className="text-indigo-600" /> カタカナ設定
+            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-4 animate-fade-in">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h3 className="text-sm font-black text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                  <Type size={16} className="text-indigo-600 dark:text-indigo-400" /> カタカナ設定
                 </h3>
-                <div className="flex bg-white rounded-xl border border-slate-200 p-1 text-xs font-bold">
+                <div className="flex flex-wrap bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 p-1 text-xs font-bold gap-1">
                   <button
                     onClick={() => setKanaScope('gojuon')}
-                    className={`px-3 py-1 rounded-lg transition-all ${
-                      kanaScope === 'gojuon' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-indigo-600'
+                    className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all ${
+                      kanaScope === 'gojuon' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     五十音 (46字)
                   </button>
                   <button
                     onClick={() => setKanaScope('all')}
-                    className={`px-3 py-1 rounded-lg transition-all ${
-                      kanaScope === 'all' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-indigo-600'
+                    className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all ${
+                      kanaScope === 'all' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     濁音・全文字 (72字)
                   </button>
                   <button
                     onClick={() => setKanaScope('custom_range')}
-                    className={`px-3 py-1 rounded-lg transition-all ${
-                      kanaScope === 'custom_range' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-indigo-600'
+                    className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all ${
+                      kanaScope === 'custom_range' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     範囲指定
@@ -568,31 +577,31 @@ export const SequenceImageGenerator: React.FC = () => {
               </div>
 
               {kanaScope === 'custom_range' ? (
-                <div className="flex items-center gap-4 bg-white p-4 rounded-2xl border border-slate-200">
+                <div className="flex items-center gap-3 sm:gap-4 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
                   <div className="flex-1">
-                    <label className="block text-xs font-bold text-slate-500 mb-1">開始文字</label>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">開始文字</label>
                     <input
                       type="text"
                       maxLength={1}
                       value={startChar}
                       onChange={(e) => setStartChar(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                     />
                   </div>
-                  <ArrowRight className="text-slate-300 mt-5" />
+                  <ArrowRight className="text-slate-300 dark:text-slate-600 mt-5 shrink-0" />
                   <div className="flex-1">
-                    <label className="block text-xs font-bold text-slate-500 mb-1">終了文字</label>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">終了文字</label>
                     <input
                       type="text"
                       maxLength={1}
                       value={endChar}
                       onChange={(e) => setEndChar(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                     />
                   </div>
                 </div>
               ) : (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {kanaScope === 'gojuon' 
                     ? '「ア」から「ン」までの清音46文字を五十音順で書き出します。' 
                     : '濁音（ガ・ザ・ダ・バ）、半濁音（パ）、長音符（ー）などを含むすべてのカタカナを網羅します。'}
@@ -600,13 +609,13 @@ export const SequenceImageGenerator: React.FC = () => {
               )}
 
               {/* Characters chip roll */}
-              <div className="max-h-24 overflow-y-auto p-2.5 bg-white rounded-2xl border border-slate-200 flex flex-wrap gap-1.5 text-xs text-slate-600">
+              <div className="max-h-24 overflow-y-auto p-2.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-wrap gap-1.5 text-xs text-slate-600 dark:text-slate-300">
                 {currentSequence.map((c, i) => (
                   <span 
                     key={i} 
                     onClick={() => setPreviewChar(c)}
                     className={`w-7 h-7 flex items-center justify-center rounded-lg cursor-pointer transition-all ${
-                      previewChar === c ? 'bg-indigo-600 text-white font-bold' : 'bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600'
+                      previewChar === c ? 'bg-indigo-600 text-white font-bold' : 'bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     {c}
@@ -618,12 +627,12 @@ export const SequenceImageGenerator: React.FC = () => {
 
           {/* MODE: ALPHABET */}
           {mode === 'alphabet' && (
-            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200/80 space-y-4 animate-fade-in">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black text-slate-700 flex items-center gap-2">
-                  <Type size={16} className="text-indigo-600" /> アルファベット設定
+            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-4 animate-fade-in">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h3 className="text-sm font-black text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                  <Type size={16} className="text-indigo-600 dark:text-indigo-400" /> アルファベット設定
                 </h3>
-                <div className="flex bg-white rounded-xl border border-slate-200 p-1 text-xs font-bold">
+                <div className="flex flex-wrap bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 p-1 text-xs font-bold gap-1">
                   <button
                     onClick={() => {
                       setAlphaCase('upper');
@@ -631,7 +640,7 @@ export const SequenceImageGenerator: React.FC = () => {
                       setEndChar('Z');
                     }}
                     className={`px-3 py-1 rounded-lg transition-all ${
-                      alphaCase === 'upper' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-indigo-600'
+                      alphaCase === 'upper' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     大文字 (A〜Z)
@@ -643,7 +652,7 @@ export const SequenceImageGenerator: React.FC = () => {
                       setEndChar('z');
                     }}
                     className={`px-3 py-1 rounded-lg transition-all ${
-                      alphaCase === 'lower' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-indigo-600'
+                      alphaCase === 'lower' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     小文字 (a〜z)
@@ -651,37 +660,37 @@ export const SequenceImageGenerator: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="flex items-center gap-3 sm:gap-4 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
                 <div className="flex-1">
-                  <label className="block text-xs font-bold text-slate-500 mb-1">開始文字</label>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">開始文字</label>
                   <input
                     type="text"
                     maxLength={1}
                     value={startChar}
                     onChange={(e) => setStartChar(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                   />
                 </div>
-                <ArrowRight className="text-slate-300 mt-5" />
+                <ArrowRight className="text-slate-300 dark:text-slate-600 mt-5 shrink-0" />
                 <div className="flex-1">
-                  <label className="block text-xs font-bold text-slate-500 mb-1">終了文字</label>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">終了文字</label>
                   <input
                     type="text"
                     maxLength={1}
                     value={endChar}
                     onChange={(e) => setEndChar(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                   />
                 </div>
               </div>
 
-              <div className="max-h-24 overflow-y-auto p-2.5 bg-white rounded-2xl border border-slate-200 flex flex-wrap gap-1.5 text-xs text-slate-600">
+              <div className="max-h-24 overflow-y-auto p-2.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 flex flex-wrap gap-1.5 text-xs text-slate-600 dark:text-slate-300">
                 {currentSequence.map((c, i) => (
                   <span 
                     key={i} 
                     onClick={() => setPreviewChar(c)}
                     className={`w-7 h-7 flex items-center justify-center rounded-lg cursor-pointer transition-all ${
-                      previewChar === c ? 'bg-indigo-600 text-white font-bold' : 'bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600'
+                      previewChar === c ? 'bg-indigo-600 text-white font-bold' : 'bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400'
                     }`}
                   >
                     {c}
@@ -693,12 +702,12 @@ export const SequenceImageGenerator: React.FC = () => {
 
           {/* MODE: KANJI BY KANKEN LEVEL */}
           {mode === 'kanji' && (
-            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200/80 space-y-4 animate-fade-in">
+            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-4 animate-fade-in">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <h3 className="text-sm font-black text-slate-700 flex items-center gap-2">
-                  <BookOpen size={16} className="text-indigo-600" /> 漢検レベル別 漢字の絞り込み
+                <h3 className="text-sm font-black text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                  <BookOpen size={16} className="text-indigo-600 dark:text-indigo-400" /> 漢検レベル別 漢字の絞り込み
                 </h3>
-                <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-full border border-indigo-200 self-start sm:self-auto">
+                <span className="text-xs font-bold text-indigo-600 dark:text-indigo-400 tabular-nums self-start sm:self-auto">
                   {currentKankenLevel.characters.length}字中 {selectedKanjiSet.size}字 選択中
                 </span>
               </div>
@@ -709,10 +718,10 @@ export const SequenceImageGenerator: React.FC = () => {
                   <button
                     key={lvl.id}
                     onClick={() => handleLevelChange(lvl.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all tabular-nums ${
                       selectedKankenId === lvl.id
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     {lvl.name} ({lvl.count}字)
@@ -721,48 +730,48 @@ export const SequenceImageGenerator: React.FC = () => {
               </div>
 
               {/* Level description banner */}
-              <div className="bg-white p-3.5 rounded-2xl border border-slate-200 text-xs text-slate-600 flex items-center justify-between">
+              <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 flex items-center justify-between">
                 <div>
-                  <span className="font-bold text-slate-800">{currentKankenLevel.name}：</span>
-                  <span className="text-indigo-600 font-bold mr-2">{currentKankenLevel.target}</span>
-                  <span className="text-slate-400">{currentKankenLevel.description}</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-100">{currentKankenLevel.name}：</span>
+                  <span className="text-indigo-600 dark:text-indigo-400 font-bold mr-2">{currentKankenLevel.target}</span>
+                  <span className="text-slate-400 dark:text-slate-500">{currentKankenLevel.description}</span>
                 </div>
               </div>
 
               {/* Search & batch selection tools */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="relative flex-1 min-w-[180px]">
+                <div className="relative flex-1 min-w-[160px]">
                   <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     placeholder="この級の漢字を検索..."
                     value={kanjiSearchQuery}
                     onChange={(e) => setKanjiSearchQuery(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl pl-9 pr-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
-                <div className="flex items-center gap-1.5 text-xs font-bold">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
                   <button
                     onClick={selectAllKanji}
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-indigo-50 hover:text-indigo-600 transition-colors flex items-center gap-1"
+                    className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors flex items-center gap-1"
                   >
                     <CheckSquare size={13} /> 全選択
                   </button>
                   <button
                     onClick={clearAllKanji}
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors flex items-center gap-1"
+                    className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1"
                   >
                     <Square size={13} /> 全解除
                   </button>
                   <button
                     onClick={() => selectFirstNKanji(20)}
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
+                    className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                   >
                     先頭20字
                   </button>
                   <button
                     onClick={() => selectFirstNKanji(50)}
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-indigo-50 hover:text-indigo-600 transition-colors"
+                    className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                   >
                     先頭50字
                   </button>
@@ -770,7 +779,7 @@ export const SequenceImageGenerator: React.FC = () => {
               </div>
 
               {/* Kanji Grid Selection */}
-              <div className="max-h-56 overflow-y-auto p-3 bg-white rounded-2xl border border-slate-200 grid grid-cols-8 sm:grid-cols-10 md:grid-cols-12 gap-1.5">
+              <div className="max-h-56 overflow-y-auto p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 grid grid-cols-6 sm:grid-cols-10 md:grid-cols-12 gap-1.5">
                 {filteredKanji.map((char) => {
                   const isSelected = selectedKanjiSet.has(char);
                   return (
@@ -784,7 +793,7 @@ export const SequenceImageGenerator: React.FC = () => {
                       className={`h-9 rounded-lg font-bold text-sm transition-all flex items-center justify-center relative ${
                         isSelected
                           ? 'bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-400'
-                          : 'bg-slate-50 text-slate-400 hover:bg-slate-200 border border-slate-200/60'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/60 dark:border-slate-700'
                       }`}
                     >
                       {char}
@@ -797,28 +806,28 @@ export const SequenceImageGenerator: React.FC = () => {
 
           {/* MODE: NUMBERS */}
           {mode === 'numbers' && (
-            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200/80 space-y-4 animate-fade-in">
-              <h3 className="text-sm font-black text-slate-700 flex items-center gap-2">
-                <Type size={16} className="text-indigo-600" /> 数字範囲設定
+            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-4 animate-fade-in">
+              <h3 className="text-sm font-black text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                <Type size={16} className="text-indigo-600 dark:text-indigo-400" /> 数字範囲設定
               </h3>
-              <div className="flex items-center gap-4 bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="flex items-center gap-3 sm:gap-4 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
                 <div className="flex-1">
-                  <label className="block text-xs font-bold text-slate-500 mb-1">開始番号</label>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">開始番号</label>
                   <input
                     type="number"
                     value={numberStart}
                     onChange={(e) => setNumberStart(parseInt(e.target.value) || 0)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2 font-bold tabular-nums text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                   />
                 </div>
-                <ArrowRight className="text-slate-300 mt-5" />
+                <ArrowRight className="text-slate-300 dark:text-slate-600 mt-5 shrink-0" />
                 <div className="flex-1">
-                  <label className="block text-xs font-bold text-slate-500 mb-1">終了番号</label>
+                  <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">終了番号</label>
                   <input
                     type="number"
                     value={numberEnd}
                     onChange={(e) => setNumberEnd(parseInt(e.target.value) || 0)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 font-bold text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-4 py-2 font-bold tabular-nums text-center text-lg focus:ring-2 focus:ring-indigo-500 outline-none"
                   />
                 </div>
               </div>
@@ -827,12 +836,12 @@ export const SequenceImageGenerator: React.FC = () => {
 
           {/* MODE: CUSTOM */}
           {mode === 'custom' && (
-            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200/80 space-y-4 animate-fade-in">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black text-slate-700 flex items-center gap-2">
-                  <Type size={16} className="text-indigo-600" /> 自由入力・リスト設定
+            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-4 animate-fade-in">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h3 className="text-sm font-black text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                  <Type size={16} className="text-indigo-600 dark:text-indigo-400" /> 自由入力・リスト設定
                 </h3>
-                <div className="flex bg-white rounded-xl border border-slate-200 p-1 text-xs font-bold">
+                <div className="flex flex-wrap bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 p-1 text-xs font-bold gap-1">
                   {[
                     { id: 'newline', label: '改行区切り' },
                     { id: 'comma', label: 'カンマ区切り' },
@@ -842,7 +851,7 @@ export const SequenceImageGenerator: React.FC = () => {
                       key={opt.id}
                       onClick={() => setCustomDelimiter(opt.id as any)}
                       className={`px-2.5 py-1 rounded-lg transition-all ${
-                        customDelimiter === opt.id ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-indigo-600'
+                        customDelimiter === opt.id ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400'
                       }`}
                     >
                       {opt.label}
@@ -856,15 +865,15 @@ export const SequenceImageGenerator: React.FC = () => {
                 onChange={(e) => setCustomText(e.target.value)}
                 rows={4}
                 placeholder="画像化したい文字や単語を入力してください..."
-                className="w-full bg-white border border-slate-200 rounded-2xl p-4 text-sm outline-none focus:ring-2 focus:ring-indigo-500 leading-relaxed font-mono"
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-2xl p-4 text-sm outline-none focus:ring-2 focus:ring-indigo-500 leading-relaxed font-mono"
               />
             </div>
           )}
 
           {/* 2. FILENAME POLICY SETTINGS (User Request) */}
-          <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200/80 space-y-4">
-            <h3 className="text-sm font-black text-slate-700 uppercase tracking-wider flex items-center gap-2">
-              <FileText size={16} className="text-indigo-600" /> 2. ファイル名の方針（命名ルール）
+          <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-4">
+            <h3 className="text-sm font-black text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2">
+              <FileText size={16} className="text-indigo-600 dark:text-indigo-400" /> 2. ファイル名の方針（命名ルール）
             </h3>
 
             {/* Pattern preset tabs */}
@@ -883,11 +892,11 @@ export const SequenceImageGenerator: React.FC = () => {
                   className={`p-2.5 rounded-xl border text-left transition-all ${
                     filenamePattern === pat.id
                       ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
                   <div className="text-xs font-bold">{pat.label}</div>
-                  <div className={`text-[10px] ${filenamePattern === pat.id ? 'text-indigo-200' : 'text-slate-400'}`}>
+                  <div className={`text-[10px] ${filenamePattern === pat.id ? 'text-indigo-200' : 'text-slate-400 dark:text-slate-500'}`}>
                     例: {pat.example}
                   </div>
                 </button>
@@ -897,21 +906,21 @@ export const SequenceImageGenerator: React.FC = () => {
             {/* Parameter inputs for naming */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">接頭辞 (プレフィックス)</label>
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">接頭辞 (プレフィックス)</label>
                 <input
                   type="text"
                   value={filePrefix}
                   onChange={(e) => setFilePrefix(e.target.value)}
                   placeholder="例: kanji, item"
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">ゼロ埋め桁数</label>
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">ゼロ埋め桁数</label>
                 <select
                   value={paddingDigits}
                   onChange={(e) => setPaddingDigits(Number(e.target.value))}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
                 >
                   <option value={0}>なし (1, 2, ...)</option>
                   <option value={2}>2桁 (01, 02, ...)</option>
@@ -920,59 +929,59 @@ export const SequenceImageGenerator: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">開始番号</label>
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">開始番号</label>
                 <input
                   type="number"
                   value={startNumber}
                   onChange={(e) => setStartNumber(parseInt(e.target.value) || 0)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs tabular-nums focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
               </div>
             </div>
 
             {filenamePattern === 'custom' && (
-              <div className="bg-white p-3 rounded-2xl border border-slate-200 space-y-1">
-                <label className="block text-xs font-bold text-slate-500">カスタムフォーマット (タグ使用可能)</label>
+              <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-1">
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400">カスタムフォーマット (タグ使用可能)</label>
                 <input
                   type="text"
                   value={customPattern}
                   onChange={(e) => setCustomPattern(e.target.value)}
                   placeholder="{prefix}_{index}_{char}"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-mono outline-none"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-1.5 text-xs font-mono outline-none"
                 />
-                <p className="text-[10px] text-slate-400">
-                  利用可能なタグ: <code className="text-indigo-600">&#123;index&#125;</code> (連番), <code className="text-indigo-600">&#123;char&#125;</code> (文字), <code className="text-indigo-600">&#123;prefix&#125;</code> (接頭辞)
+                <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                  利用可能なタグ: <code className="text-indigo-600 dark:text-indigo-400">&#123;index&#125;</code> (連番), <code className="text-indigo-600 dark:text-indigo-400">&#123;char&#125;</code> (文字), <code className="text-indigo-600 dark:text-indigo-400">&#123;prefix&#125;</code> (接頭辞)
                 </p>
               </div>
             )}
 
             {/* Live Filename Preview */}
-            <div className="bg-indigo-50/60 border border-indigo-100 rounded-2xl p-3.5">
-              <span className="text-[11px] font-bold text-indigo-700 block mb-1">
+            <div className="bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50 rounded-2xl p-3.5">
+              <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 block mb-1">
                 生成されるファイル名プレビュー:
               </span>
-              <div className="font-mono text-xs text-indigo-900 flex flex-wrap gap-2">
+              <div className="font-mono text-xs text-indigo-900 dark:text-indigo-200 flex flex-wrap gap-2">
                 {previewFilenames.map((fn, i) => (
-                  <span key={i} className="bg-white px-2.5 py-1 rounded-lg border border-indigo-200/80 shadow-2xs">
+                  <span key={i} className="bg-white dark:bg-slate-900 px-2.5 py-1 rounded-lg border border-indigo-200/80 dark:border-indigo-800/70 shadow-2xs">
                     {fn}
                   </span>
                 ))}
                 {currentSequence.length > 3 && (
-                  <span className="text-indigo-400 py-1 font-bold">... 他 {currentSequence.length - 3} 件</span>
+                  <span className="text-indigo-400 py-1 font-bold tabular-nums">... 他 {currentSequence.length - 3} 件</span>
                 )}
               </div>
             </div>
           </div>
 
           {/* 3. DESIGN & STYLING SETTINGS */}
-          <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200/80 space-y-4">
-            <h3 className="text-sm font-black text-slate-700 uppercase tracking-wider flex items-center gap-2">
-              <Palette size={16} className="text-indigo-600" /> 3. デザイン＆画像設定
+          <div className="bg-slate-50 dark:bg-slate-800/50 p-4 sm:p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-4">
+            <h3 className="text-sm font-black text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-2">
+              <Palette size={16} className="text-indigo-600 dark:text-indigo-400" /> 3. デザイン＆画像設定
             </h3>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">文字色</label>
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">文字色</label>
                 <div className="flex gap-2">
                   <input 
                     type="color" 
@@ -984,12 +993,12 @@ export const SequenceImageGenerator: React.FC = () => {
                     type="text" 
                     value={textColor}
                     onChange={(e) => setTextColor(e.target.value)}
-                    className="flex-1 text-xs bg-white border border-slate-200 rounded-xl px-2 font-mono uppercase"
+                    className="flex-1 min-w-0 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-2.5 font-mono uppercase"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">背景色</label>
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">背景色</label>
                 <div className="flex gap-2">
                   <input 
                     type="color" 
@@ -1003,7 +1012,7 @@ export const SequenceImageGenerator: React.FC = () => {
                     value={bgColor}
                     onChange={(e) => setBgColor(e.target.value)}
                     disabled={isTransparent}
-                    className={`flex-1 text-xs bg-white border border-slate-200 rounded-xl px-2 font-mono uppercase ${isTransparent ? 'opacity-30' : ''}`}
+                    className={`flex-1 min-w-0 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-2.5 font-mono uppercase ${isTransparent ? 'opacity-30' : ''}`}
                   />
                 </div>
               </div>
@@ -1015,49 +1024,49 @@ export const SequenceImageGenerator: React.FC = () => {
                 id="transparent" 
                 checked={isTransparent}
                 onChange={(e) => setIsTransparent(e.target.checked)}
-                className="w-4 h-4 text-indigo-600 rounded border-slate-300"
+                className="w-4 h-4 text-indigo-600 rounded border-slate-300 dark:border-slate-600 accent-indigo-600"
               />
-              <label htmlFor="transparent" className="text-xs font-bold text-slate-700 cursor-pointer">
+              <label htmlFor="transparent" className="text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
                 背景を透過する (PNG書き出し時のみ有効)
               </label>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">保存形式</label>
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">保存形式</label>
                 <select 
                   value={format}
                   onChange={(e) => setFormat(e.target.value as 'png' | 'svg')}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
                 >
                   <option value="png">PNG画像</option>
                   <option value="svg">SVGベクター</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">画像サイズ (px)</label>
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">画像サイズ (px)</label>
                 <input 
                   type="number" 
                   value={canvasSize}
                   onChange={(e) => setCanvasSize(Number(e.target.value))}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs tabular-nums focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">フォントサイズ (px)</label>
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">フォントサイズ (px)</label>
                 <input 
                   type="number" 
                   value={fontSize}
                   onChange={(e) => setFontSize(Number(e.target.value))}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs tabular-nums focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">フォント書体</label>
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">フォント書体</label>
                 <select 
                   value={fontFamily}
                   onChange={(e) => setFontFamily(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-3 py-2 text-xs focus:ring-2 focus:ring-indigo-500 outline-none"
                 >
                   <option value="sans-serif">ゴシック体 (標準)</option>
                   <option value="serif">明朝体</option>
@@ -1076,19 +1085,19 @@ export const SequenceImageGenerator: React.FC = () => {
           <div className="sticky top-6 space-y-6">
 
             {/* Preview Card */}
-            <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200/80 flex flex-col items-center">
+            <div className="bg-slate-50 dark:bg-slate-800/50 p-5 sm:p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 flex flex-col items-center">
               <div className="w-full flex items-center justify-between mb-4">
-                <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
-                  <Sparkles size={14} className="text-indigo-500" /> リアルタイムプレビュー
+                <h3 className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-indigo-500 dark:text-indigo-400" /> リアルタイムプレビュー
                 </h3>
-                <span className="text-[11px] font-mono text-slate-400">
+                <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
                   {canvasSize} × {canvasSize} px
                 </span>
               </div>
 
               {/* Canvas Preview Box */}
               <div 
-                className="relative border-4 border-white rounded-3xl overflow-hidden shadow-xl bg-slate-200 flex items-center justify-center transition-all w-full max-w-[280px] aspect-square mx-auto"
+                className="relative border-4 border-white dark:border-slate-700 rounded-3xl overflow-hidden shadow-xl bg-slate-200 dark:bg-slate-900 flex items-center justify-center transition-all w-full max-w-[260px] sm:max-w-[280px] aspect-square mx-auto"
               >
                 {/* Checkerboard for transparent background */}
                 {isTransparent && (
@@ -1118,7 +1127,7 @@ export const SequenceImageGenerator: React.FC = () => {
 
               {/* Sample character picker */}
               <div className="mt-4 w-full">
-                <span className="text-[11px] font-bold text-slate-400 block mb-2 text-center">
+                <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 block mb-2 text-center">
                   表示プレビュー切替 (クリックで確認):
                 </span>
                 <div className="flex justify-center gap-2 max-w-full overflow-x-auto py-1">
@@ -1126,24 +1135,24 @@ export const SequenceImageGenerator: React.FC = () => {
                     <button
                       key={i}
                       onClick={() => setPreviewChar(c)}
-                      className={`w-8 h-8 rounded-lg font-bold text-sm transition-all border ${
+                      className={`w-8 h-8 rounded-lg font-bold text-sm transition-all border shrink-0 ${
                         previewChar === c
                           ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                          : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
                       {c}
                     </button>
                   ))}
                   {currentSequence.length > 7 && (
-                    <span className="text-xs text-slate-400 self-center">...</span>
+                    <span className="text-xs text-slate-400 dark:text-slate-500 self-center">...</span>
                   )}
                 </div>
               </div>
             </div>
 
             {/* ZIP Download Card */}
-            <div className="bg-gradient-to-br from-indigo-900 to-slate-900 text-white p-6 rounded-3xl shadow-xl space-y-4">
+            <div className="bg-gradient-to-br from-indigo-900 to-slate-900 dark:from-indigo-950 dark:to-slate-950 border border-indigo-800/40 text-white p-5 sm:p-6 rounded-3xl shadow-xl space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="font-black text-lg">一括生成・ZIP保存</h4>
@@ -1151,15 +1160,21 @@ export const SequenceImageGenerator: React.FC = () => {
                     命名ルールを適用してまとめてアーカイブします
                   </p>
                 </div>
-                <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center text-indigo-300">
+                <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center text-indigo-300 shrink-0">
                   <Download size={20} />
                 </div>
               </div>
 
+              {errorMsg && (
+                <div className="p-3 rounded-xl bg-red-500/20 border border-red-400/30 text-red-200 text-xs font-bold">
+                  {errorMsg}
+                </div>
+              )}
+
               {/* Progress bar when generating */}
               {isGenerating && (
                 <div className="space-y-1.5 animate-fade-in bg-black/20 p-3 rounded-2xl border border-white/10">
-                  <div className="flex justify-between text-xs font-bold text-indigo-200">
+                  <div className="flex justify-between text-xs font-bold text-indigo-200 tabular-nums">
                     <span>生成処理中...</span>
                     <span>{progress.current} / {progress.total} 枚 ({Math.round((progress.current / (progress.total || 1)) * 100)}%)</span>
                   </div>
@@ -1175,7 +1190,7 @@ export const SequenceImageGenerator: React.FC = () => {
               <button
                 onClick={handleDownloadZip}
                 disabled={isGenerating || currentSequence.length === 0}
-                className={`w-full py-4 rounded-2xl font-black text-base shadow-lg flex items-center justify-center gap-3 transition-all ${
+                className={`w-full py-4 rounded-2xl font-black text-sm sm:text-base shadow-lg flex items-center justify-center gap-3 transition-all tabular-nums ${
                   isGenerating || currentSequence.length === 0
                     ? 'bg-slate-600/50 text-slate-400 cursor-not-allowed'
                     : 'bg-indigo-500 hover:bg-indigo-400 text-white shadow-indigo-500/30 hover:scale-[1.02] active:scale-95'
@@ -1188,13 +1203,13 @@ export const SequenceImageGenerator: React.FC = () => {
                   </>
                 ) : (
                   <>
-                    <Download size={20} />
+                    <Download size={20} className="shrink-0" />
                     {currentSequence.length}枚の画像をZIPでダウンロード
                   </>
                 )}
               </button>
 
-              <div className="text-[11px] text-slate-400 text-center leading-relaxed">
+              <div className="text-[11px] text-slate-400 text-center leading-relaxed tabular-nums">
                 形式: <span className="text-indigo-300 uppercase font-mono font-bold">{format}</span> / 解像度: <span className="text-indigo-300 font-mono font-bold">{canvasSize}×{canvasSize}px</span>
                 <br />
                 命名例: <span className="text-indigo-200 font-mono">{previewFilenames[0] || '001_あ.png'}</span>
