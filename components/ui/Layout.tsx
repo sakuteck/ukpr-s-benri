@@ -1290,6 +1290,11 @@ const Layout: React.FC<LayoutProps> = ({
                           copyright: 'Copyright Tesseract.js contributors. Licensed under the Apache License, Version 2.0.',
                         },
                         {
+                          name: 'VexFlow',
+                          license: 'MIT',
+                          copyright: 'Copyright (c) Mohit Muthanna Cheppudira and VexFlow contributors.',
+                        },
+                        {
                           name: 'vite-plugin-pwa',
                           license: 'MIT',
                           copyright: 'Copyright (c) 2020-present Anthony Fu and contributors.',

@@ -70,11 +70,23 @@ export default defineConfig(({ mode }) => {
             ],
           },
           workbox: {
-            maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+            maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
             globPatterns: ['**/*.{js,css,html,ico,png,svg,mjs,woff2}'],
             navigateFallback: '/index.html',
             cleanupOutdatedCaches: true,
             runtimeCaching: [
+              {
+                urlPattern: /^https:\/\/smpldsnds\.github\.io\/sfzinstruments-splendid-grand-piano\/.*/i,
+                handler: 'CacheFirst',
+                options: {
+                  cacheName: 'steinway-piano-samples-v1',
+                  expiration: {
+                    maxEntries: 200,
+                    maxAgeSeconds: 60 * 60 * 24 * 365,
+                  },
+                  cacheableResponse: { statuses: [0, 200] },
+                },
+              },
               {
                 urlPattern: /^https:\/\/cdn\.tailwindcss\.com\/.*/i,
                 handler: 'StaleWhileRevalidate',

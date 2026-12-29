@@ -20,6 +20,9 @@ import {
   Piano,
   Download,
   Maximize2,
+  HardDrive,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import {
   ParsedPianoMidi,
@@ -30,8 +33,18 @@ import {
   midiNumberToName,
   TRACK_COLORS,
 } from '../../utils/midiPianoParser';
-import { ConcertGrandPianoEngine, PianoVoicing } from '../../utils/pianoAudioEngine';
+import {
+  ConcertGrandPianoEngine,
+  PianoVoicing,
+  getPianoCacheStats,
+  PianoCacheStats,
+} from '../../utils/pianoAudioEngine';
 import { downloadMidiFile } from '../../utils/midiFileEncoder';
+import {
+  startBackgroundInterval,
+  BackgroundTimerHandle,
+  BackgroundMediaKeepAlive,
+} from '../../utils/backgroundTimer';
 import MidiFullscreenStage from './MidiFullscreenStage';
 
 type ViewMode = 'roll' | 'waterfall';
@@ -55,6 +68,18 @@ function formatTimeMMSS(sec: number): string {
   const secs = Math.floor(safe % 60);
   const tenths = Math.floor((safe * 10) % 10);
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+}
+
+function getDisplayTrackTitle(fileName: string): string {
+  if (fileName.includes('Midnight_Tokyo_Drive')) return 'Midnight Tokyo Drive (J-Pop Jazz)';
+  if (fileName.includes('Nocturne_Prelude')) return 'Nocturne in D Minor';
+  return fileName.replace(/\.(midi?|MID)$/i, '').replace(/[_-]+/g, ' ').trim() || 'Piano Performance';
+}
+
+function formatCacheSize(bytes: number): string {
+  if (bytes <= 0) return '0 KB';
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function computeWhiteKeySpan(minMidi: number, maxMidi: number): { firstWhite: number; whiteCount: number } {
@@ -102,6 +127,8 @@ const MidiPianoPlayer: React.FC = () => {
   const [isDragOver, setIsDragOver] = useState(false);
   const [isAudioLoading, setIsAudioLoading] = useState(false);
   const [sampleLoadPercent, setSampleLoadPercent] = useState<number>(100);
+  const [cacheStats, setCacheStats] = useState<PianoCacheStats | null>(null);
+  const [isPreloadingCache, setIsPreloadingCache] = useState(false);
 
   // Studio Settings
   const [viewMode, setViewMode] = useState<ViewMode>('roll');
@@ -139,7 +166,10 @@ const MidiPianoPlayer: React.FC = () => {
   const baseSongTimeRef = useRef(0);
   const speedRef = useRef(1.0);
   const loopRef = useRef(false);
-  const schedulerIntervalRef = useRef<number | null>(null);
+  const schedulerIntervalRef = useRef<BackgroundTimerHandle | null>(null);
+  const keepAliveRef = useRef<BackgroundMediaKeepAlive | null>(null);
+  const lastMediaPosSyncRef = useRef(0);
+  const mediaDurationRef = useRef(0);
   const eventCursorRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const viewScrollXRef = useRef(0);
@@ -258,6 +288,39 @@ const MidiPianoPlayer: React.FC = () => {
     return midiData ? midiData.notes.some((n) => n.isDrum) : false;
   }, [midiData]);
 
+  const syncMediaPositionState = useCallback((overridePosSec?: number) => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    if (typeof ms.setPositionState !== 'function') return;
+    const duration = mediaDurationRef.current;
+    if (!duration || !Number.isFinite(duration) || duration <= 0) return;
+    const rawPos = overridePosSec !== undefined ? overridePosSec : playTimeRef.current;
+    const position = Math.max(0, Math.min(duration, rawPos));
+    try {
+      ms.setPositionState({
+        duration,
+        playbackRate: Math.max(0.25, Math.min(4, speedRef.current || 1)),
+        position,
+      });
+    } catch {
+      // Some browsers throw if metadata isn't ready yet
+    }
+  }, []);
+
+  // Keep mediaDurationRef synced & inspect persistent sample cache on mount
+  useEffect(() => {
+    mediaDurationRef.current = midiData?.durationSec || 0;
+  }, [midiData]);
+
+  const refreshCacheStats = useCallback(async () => {
+    const stats = await getPianoCacheStats();
+    setCacheStats(stats);
+  }, []);
+
+  useEffect(() => {
+    refreshCacheStats().catch(() => {});
+  }, [refreshCacheStats]);
+
   // Keep refs synced with state
   useEffect(() => {
     speedRef.current = playbackSpeed;
@@ -266,8 +329,9 @@ const MidiPianoPlayer: React.FC = () => {
       const curSong = getExactCurrentSongTime();
       baseSongTimeRef.current = curSong;
       baseAudioTimeRef.current = ctxTime;
+      syncMediaPositionState(curSong);
     }
-  }, [playbackSpeed]);
+  }, [playbackSpeed, syncMediaPositionState]);
 
   useEffect(() => {
     loopRef.current = isLoop;
@@ -318,19 +382,36 @@ const MidiPianoPlayer: React.FC = () => {
       engineRef.current.setVolume(isMuted ? 0 : volume);
       engineRef.current.setReverbAmount(reverb);
       engineRef.current.setVoicing(voicing);
+      // Refresh persistent cache coverage after sample download
+      getPianoCacheStats().then(setCacheStats).catch(() => {});
     } finally {
       setIsAudioLoading(false);
     }
   }, [isMuted, volume, reverb, voicing]);
 
+  const handlePreloadCache = useCallback(async () => {
+    if (isPreloadingCache || isAudioLoading) return;
+    setIsPreloadingCache(true);
+    try {
+      await ensureAudioInitialized();
+      await refreshCacheStats();
+    } finally {
+      setIsPreloadingCache(false);
+    }
+  }, [isPreloadingCache, isAudioLoading, ensureAudioInitialized, refreshCacheStats]);
+
   const stopScheduler = useCallback(() => {
     if (schedulerIntervalRef.current !== null) {
-      window.clearInterval(schedulerIntervalRef.current);
+      schedulerIntervalRef.current.stop();
       schedulerIntervalRef.current = null;
     }
+    keepAliveRef.current?.deactivate();
     isPlayingRef.current = false;
     setIsPlaying(false);
     engineRef.current?.allNotesOff();
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = playTimeRef.current > 0 ? 'paused' : 'none';
+    }
   }, []);
 
   const restorePedalsAtTime = useCallback(
@@ -391,14 +472,24 @@ const MidiPianoPlayer: React.FC = () => {
 
       // Reset manual scroll lock if user explicitly seeks via ruler/transport
       userScrolledManuallyRef.current = false;
+      syncMediaPositionState(clamped);
     },
-    [midiData, schedulerEvents, restorePedalsAtTime]
+    [midiData, schedulerEvents, restorePedalsAtTime, syncMediaPositionState]
   );
 
   const startPlayback = useCallback(async () => {
     if (!midiData) return;
+
+    // Activate silent HTMLAudio keepalive inside user-gesture turn for iOS/Android lock-screen support
+    if (!keepAliveRef.current) {
+      keepAliveRef.current = new BackgroundMediaKeepAlive();
+    }
+    keepAliveRef.current.activate().catch(() => {});
+
     await ensureAudioInitialized(filteredNotes);
     if (!engineRef.current) return;
+
+    await engineRef.current.resumeIfSuspended();
 
     let startFrom = playTimeRef.current;
     if (startFrom >= midiData.durationSec - 0.05) {
@@ -425,15 +516,22 @@ const MidiPianoPlayer: React.FC = () => {
     isPlayingRef.current = true;
     setIsPlaying(true);
     userScrolledManuallyRef.current = false;
+    lastMediaPosSyncRef.current = performance.now();
+
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'playing';
+    }
+    syncMediaPositionState(startFrom);
 
     restorePedalsAtTime(startFrom);
 
     if (schedulerIntervalRef.current !== null) {
-      window.clearInterval(schedulerIntervalRef.current);
+      schedulerIntervalRef.current.stop();
     }
 
-    const LOOKAHEAD_SEC = 0.14;
-    schedulerIntervalRef.current = window.setInterval(() => {
+    const LOOKAHEAD_SEC = 0.18;
+    // Unthrottled Web Worker timer so playback runs smoothly even in background tabs & locked screens
+    schedulerIntervalRef.current = startBackgroundInterval(() => {
       if (!isPlayingRef.current || !engineRef.current || !midiData) return;
 
       const ctxNow = engineRef.current.getCurrentTime();
@@ -441,6 +539,7 @@ const MidiPianoPlayer: React.FC = () => {
         0,
         baseSongTimeRef.current + (ctxNow - baseAudioTimeRef.current) * speedRef.current
       );
+      playTimeRef.current = Math.min(midiData.durationSec, curSong);
       const scheduleUntilSong = curSong + LOOKAHEAD_SEC * speedRef.current;
 
       let cursor = eventCursorRef.current;
@@ -460,6 +559,14 @@ const MidiPianoPlayer: React.FC = () => {
       }
       eventCursorRef.current = cursor;
 
+      // Sync lock-screen / home-screen progress bar ~1x per second
+      const perfNow = performance.now();
+      if (perfNow - lastMediaPosSyncRef.current >= 950) {
+        lastMediaPosSyncRef.current = perfNow;
+        syncMediaPositionState(curSong);
+        engineRef.current.resumeIfSuspended().catch(() => {});
+      }
+
       // End of piece handling (wait small 0.25s tail after last note ends)
       if (curSong >= midiData.durationSec + 0.25) {
         if (loopRef.current) {
@@ -469,30 +576,37 @@ const MidiPianoPlayer: React.FC = () => {
           eventCursorRef.current = 0;
           playTimeRef.current = 0;
           restorePedalsAtTime(0);
+          syncMediaPositionState(0);
         } else {
-          stopScheduler();
           playTimeRef.current = 0;
+          stopScheduler();
           setUiTimeSec(0);
           if (timelineInputRef.current) timelineInputRef.current.value = '0';
+          syncMediaPositionState(0);
         }
       }
     }, 24);
-  }, [midiData, filteredNotes, schedulerEvents, ensureAudioInitialized, restorePedalsAtTime, stopScheduler]);
+  }, [midiData, filteredNotes, schedulerEvents, ensureAudioInitialized, restorePedalsAtTime, stopScheduler, syncMediaPositionState]);
 
   const pausePlayback = useCallback(() => {
     const current = getExactCurrentSongTime();
     playTimeRef.current = current;
     setUiTimeSec(current);
     stopScheduler();
-  }, [getExactCurrentSongTime, stopScheduler]);
+    syncMediaPositionState(current);
+  }, [getExactCurrentSongTime, stopScheduler, syncMediaPositionState]);
 
   const stopPlayback = useCallback(() => {
-    stopScheduler();
     playTimeRef.current = 0;
+    stopScheduler();
     setUiTimeSec(0);
     userScrolledManuallyRef.current = false;
     if (timelineInputRef.current) timelineInputRef.current.value = '0';
-  }, [stopScheduler]);
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'none';
+    }
+    syncMediaPositionState(0);
+  }, [stopScheduler, syncMediaPositionState]);
 
   // Step 1 bar back / forward
   const stepBar = useCallback(
@@ -615,14 +729,122 @@ const MidiPianoPlayer: React.FC = () => {
     else startPlayback();
   }, [pausePlayback, startPlayback]);
 
+  // OS Lock-Screen / Home-Screen / Control Center Media Session Integration
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+
+    if (!midiData) {
+      ms.metadata = null;
+      ms.playbackState = 'none';
+      return;
+    }
+
+    if (typeof MediaMetadata !== 'undefined') {
+      ms.metadata = new MediaMetadata({
+        title: getDisplayTrackTitle(midiData.fileName),
+        artist: 'UKPR-S Grand Piano',
+        album: 'UKPR-S 便利ツール',
+        artwork: [
+          { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+        ],
+      });
+    }
+
+    const safeSetHandler = (
+      action: MediaSessionAction,
+      handler: MediaSessionActionHandler | null
+    ) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // Unsupported action on current browser
+      }
+    };
+
+    safeSetHandler('play', () => {
+      startPlayback();
+    });
+    safeSetHandler('pause', () => {
+      pausePlayback();
+    });
+    safeSetHandler('stop', () => {
+      stopPlayback();
+    });
+    safeSetHandler('previoustrack', () => {
+      stepBar(-1);
+    });
+    safeSetHandler('nexttrack', () => {
+      stepBar(1);
+    });
+    safeSetHandler('seekbackward', (details) => {
+      const offset = details.seekOffset || 10;
+      seekToTime(getExactCurrentSongTime() - offset);
+    });
+    safeSetHandler('seekforward', (details) => {
+      const offset = details.seekOffset || 10;
+      seekToTime(getExactCurrentSongTime() + offset);
+    });
+    safeSetHandler('seekto', (details) => {
+      if (typeof details.seekTime === 'number') {
+        seekToTime(details.seekTime);
+      }
+    });
+
+    syncMediaPositionState(playTimeRef.current);
+
+    return () => {
+      safeSetHandler('play', null);
+      safeSetHandler('pause', null);
+      safeSetHandler('stop', null);
+      safeSetHandler('previoustrack', null);
+      safeSetHandler('nexttrack', null);
+      safeSetHandler('seekbackward', null);
+      safeSetHandler('seekforward', null);
+      safeSetHandler('seekto', null);
+    };
+  }, [
+    midiData,
+    startPlayback,
+    pausePlayback,
+    stopPlayback,
+    stepBar,
+    seekToTime,
+    getExactCurrentSongTime,
+    syncMediaPositionState,
+  ]);
+
+  // Auto-resume Web Audio when returning to foreground or if OS temporarily interrupts context
+  useEffect(() => {
+    const onVisibility = () => {
+      if (isPlayingRef.current) {
+        engineRef.current?.resumeIfSuspended().catch(() => {});
+        keepAliveRef.current?.activate().catch(() => {});
+        syncMediaPositionState(getExactCurrentSongTime());
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [getExactCurrentSongTime, syncMediaPositionState]);
+
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (schedulerIntervalRef.current !== null) {
-        window.clearInterval(schedulerIntervalRef.current);
+        schedulerIntervalRef.current.stop();
+        schedulerIntervalRef.current = null;
       }
+      keepAliveRef.current?.dispose();
+      keepAliveRef.current = null;
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
+      }
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = 'none';
       }
       engineRef.current?.dispose();
     };
@@ -1622,6 +1844,37 @@ const MidiPianoPlayer: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* Persistent offline piano sample cache status strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px] sm:text-xs">
+            <span className="text-slate-500 dark:text-slate-400">
+              バックグラウンド再生・ロック画面操作・オフライン音源キャッシュに対応
+            </span>
+            {isPreloadingCache || isAudioLoading ? (
+              <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-bold tabular-nums">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span>音源を保存中 {sampleLoadPercent}%</span>
+              </span>
+            ) : cacheStats && cacheStats.count >= 25 ? (
+              <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold tabular-nums">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>オフライン音源保存済 ({formatCacheSize(cacheStats.totalBytes)})</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={handlePreloadCache}
+                className="min-h-[34px] px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <HardDrive className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>
+                  {cacheStats && cacheStats.count > 0
+                    ? `音源を全保存 (${cacheStats.count}件保存済)`
+                    : 'オフライン音源を保存'}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         /* GARAGEBAND-INSPIRED STUDIO WORKSPACE */
@@ -2102,14 +2355,36 @@ const MidiPianoPlayer: React.FC = () => {
             />
           </div>
 
-          {/* Subtle footer hint strip */}
+          {/* Subtle footer hint strip + offline cache status */}
           <div className="bg-[#16181e] px-3 sm:px-4 py-1.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
             <span>
-              操作ヒント: Spaceで再生/一時停止 · 上部ルーラーまたは盤面クリックでシーク · 鍵盤クリック/なぞりで直接演奏
+              Spaceで再生/一時停止 · バックグラウンド再生/ロック画面操作対応 · 鍵盤クリックで試奏
             </span>
-            <span className="font-mono tabular-nums text-slate-500">
-              {midiNumberToName(noteRange.minMidi)} – {midiNumberToName(noteRange.maxMidi)} ({noteRange.maxMidi - noteRange.minMidi + 1}鍵)
-            </span>
+            <div className="flex items-center gap-3">
+              {isPreloadingCache || isAudioLoading ? (
+                <span className="inline-flex items-center gap-1 text-amber-400 font-bold tabular-nums">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <span>保存中 {sampleLoadPercent}%</span>
+                </span>
+              ) : cacheStats && cacheStats.count >= 25 ? (
+                <span className="inline-flex items-center gap-1 text-emerald-400 font-bold tabular-nums">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>音源キャッシュ済 ({formatCacheSize(cacheStats.totalBytes)})</span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handlePreloadCache}
+                  className="inline-flex items-center gap-1 text-slate-300 hover:text-emerald-300 font-bold cursor-pointer transition-colors"
+                >
+                  <HardDrive className="w-3 h-3" />
+                  <span>音源を保存</span>
+                </button>
+              )}
+              <span className="font-mono tabular-nums text-slate-500">
+                {midiNumberToName(noteRange.minMidi)} – {midiNumberToName(noteRange.maxMidi)} ({noteRange.maxMidi - noteRange.minMidi + 1}鍵)
+              </span>
+            </div>
           </div>
         </div>
       )}

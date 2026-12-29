@@ -4,9 +4,17 @@ import { Play, Pause, SkipBack, Minimize2 } from 'lucide-react';
 import {
   ParsedPianoMidi,
   MidiNote,
-  isBlackKey,
   midiNumberToName,
 } from '../../utils/midiPianoParser';
+import {
+  buildEngravedMeasures,
+  computeGrandStaffGeometry,
+  renderPinnedScoreHeader,
+  renderMeasureBitmap,
+  ensureScoreFontsReady,
+  EngravedMeasureMeta,
+  RenderedMeasureBitmap,
+} from '../../utils/scoreEngraver';
 
 interface KeyboardRect {
   x: number;
@@ -40,15 +48,6 @@ interface MidiFullscreenStageProps {
   onExit: () => void;
 }
 
-const PC_TO_DIATONIC = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
-const PC_IS_SHARP = [false, true, false, true, false, false, true, false, true, false, true, false];
-
-function midiToDiatonic(midi: number): { step: number; isSharp: boolean } {
-  const oct = Math.floor(midi / 12) - 1;
-  const pc = ((midi % 12) + 12) % 12;
-  return { step: (oct - 4) * 7 + PC_TO_DIATONIC[pc], isSharp: PC_IS_SHARP[pc] };
-}
-
 function formatTimeShort(sec: number): string {
   const safe = Math.max(0, sec);
   const mins = Math.floor(safe / 60);
@@ -78,168 +77,73 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-/**
- * Draws a crisp vector Treble (G) Clef centered on the G4 line (2nd line from bottom).
- * Renders identically across all platforms without relying on Musical Unicode font glyphs.
- */
-function drawTrebleClef(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  trebleBottomY: number,
-  ls: number,
-  color: string
-) {
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  const gLineY = trebleBottomY - ls; // G4 line
-  const topY = trebleBottomY - ls * 4; // F5 line
-
-  // Main spine
-  ctx.lineWidth = Math.max(1.5, ls * 0.24);
-  ctx.beginPath();
-  ctx.moveTo(cx + ls * 0.16, trebleBottomY + ls * 1.42);
-  ctx.bezierCurveTo(
-    cx + ls * 0.22,
-    trebleBottomY + ls * 0.5,
-    cx + ls * 0.08,
-    topY - ls * 0.9,
-    cx + ls * 0.36,
-    topY - ls * 1.35
-  );
-  // Top loop curving down through staff
-  ctx.bezierCurveTo(
-    cx + ls * 0.95,
-    topY - ls * 1.45,
-    cx + ls * 0.95,
-    topY + ls * 0.1,
-    cx - ls * 0.02,
-    topY + ls * 0.95
-  );
-  // Lower belly sweeping down to E4 and curling around G4
-  ctx.bezierCurveTo(
-    cx - ls * 1.15,
-    gLineY - ls * 0.9,
-    cx - ls * 1.08,
-    trebleBottomY + ls * 0.22,
-    cx + ls * 0.12,
-    trebleBottomY + ls * 0.02
-  );
-  ctx.bezierCurveTo(
-    cx + ls * 1.15,
-    trebleBottomY - ls * 0.15,
-    cx + ls * 1.08,
-    gLineY - ls * 1.18,
-    cx + ls * 0.08,
-    gLineY - ls * 1.08
-  );
-  ctx.bezierCurveTo(
-    cx - ls * 0.62,
-    gLineY - ls * 0.98,
-    cx - ls * 0.58,
-    gLineY + ls * 0.06,
-    cx + ls * 0.04,
-    gLineY + ls * 0.08
-  );
-  ctx.stroke();
-
-  // Bottom hook dot
-  ctx.beginPath();
-  ctx.arc(cx - ls * 0.18, trebleBottomY + ls * 1.48, Math.max(1.8, ls * 0.26), 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-/**
- * Draws a crisp vector Bass (F) Clef centered on the F3 line (4th line from bottom).
- */
-function drawBassClef(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  bassBottomY: number,
-  ls: number,
-  color: string
-) {
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineCap = 'round';
-
-  const fLineY = bassBottomY - ls * 3; // F3 line
-
-  // Head dot on F3 line
-  ctx.beginPath();
-  ctx.arc(cx - ls * 0.48, fLineY + ls * 0.05, Math.max(2.1, ls * 0.34), 0, Math.PI * 2);
-  ctx.fill();
-
-  // Sweeping curve
-  ctx.lineWidth = Math.max(1.7, ls * 0.3);
-  ctx.beginPath();
-  ctx.moveTo(cx - ls * 0.48, fLineY - ls * 0.18);
-  ctx.bezierCurveTo(
-    cx - ls * 0.2,
-    fLineY - ls * 1.15,
-    cx + ls * 0.72,
-    fLineY - ls * 0.95,
-    cx + ls * 0.72,
-    fLineY + ls * 0.15
-  );
-  ctx.bezierCurveTo(
-    cx + ls * 0.72,
-    bassBottomY - ls * 0.9,
-    cx - ls * 0.15,
-    bassBottomY - ls * 0.1,
-    cx - ls * 0.72,
-    bassBottomY + ls * 0.18
-  );
-  ctx.stroke();
-
-  // Twin colon dots flanking F3 line
-  const dotR = Math.max(1.5, ls * 0.21);
-  ctx.beginPath();
-  ctx.arc(cx + ls * 1.15, fLineY - ls * 0.45, dotR, 0, Math.PI * 2);
-  ctx.arc(cx + ls * 1.15, fLineY + ls * 0.45, dotR, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.restore();
-}
-
-/**
- * Draws the Grand Staff curly brace connecting treble and bass staves.
- */
-function drawGrandBrace(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  topY: number,
-  bottomY: number,
-  color: string
-) {
-  const midY = (topY + bottomY) / 2;
-  const h = bottomY - topY;
-  const w = Math.max(6, h * 0.085);
-
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = Math.max(1.5, w * 0.22);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x + w, topY);
-  ctx.bezierCurveTo(x - w * 0.2, topY + h * 0.04, x + w * 0.65, midY - h * 0.1, x - w * 0.35, midY);
-  ctx.bezierCurveTo(x + w * 0.65, midY + h * 0.1, x - w * 0.2, bottomY - h * 0.04, x + w, bottomY);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function getBpmAtTime(midi: ParsedPianoMidi, timeSec: number): number {
-  let bpm = midi.initialBpm || 120;
-  for (const tp of midi.tempoPoints) {
-    if (tp.timeSec <= timeSec + 0.005) bpm = tp.bpm;
-    else break;
+function findMeasureIndexAtTime(measures: EngravedMeasureMeta[], timeSec: number): number {
+  if (measures.length === 0) return -1;
+  let lo = 0;
+  let hi = measures.length - 1;
+  let ans = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (measures[mid].startSec <= timeSec) {
+      ans = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
-  return bpm;
+  return ans;
+}
+
+function getWorldXForTime(
+  timeSec: number,
+  measures: EngravedMeasureMeta[],
+  measureOffsets: number[],
+  measureCache: Map<string, RenderedMeasureBitmap>,
+  cacheKeyFor: (idx: number) => string
+): number {
+  if (measures.length === 0) return 0;
+  if (timeSec <= measures[0].startSec) return 0;
+  const lastIdx = measures.length - 1;
+  if (timeSec >= measures[lastIdx].endSec) {
+    return measureOffsets[lastIdx] + measures[lastIdx].width;
+  }
+  const idx = findMeasureIndexAtTime(measures, timeSec);
+  const m = measures[idx];
+  const cached = measureCache.get(cacheKeyFor(idx));
+  const cStart = cached ? cached.contentStartX : m.contentStartX;
+  const cEnd = cached ? cached.contentEndX : m.contentEndX;
+  const dur = Math.max(0.05, m.endSec - m.startSec);
+  const frac = Math.max(0, Math.min(1, (timeSec - m.startSec) / dur));
+  return measureOffsets[idx] + cStart + frac * Math.max(10, cEnd - cStart);
+}
+
+function getTimeForWorldX(
+  worldX: number,
+  measures: EngravedMeasureMeta[],
+  measureOffsets: number[]
+): number {
+  if (measures.length === 0) return 0;
+  if (worldX <= 0) return measures[0].startSec;
+  const lastIdx = measures.length - 1;
+  const totalW = measureOffsets[lastIdx] + measures[lastIdx].width;
+  if (worldX >= totalW) return measures[lastIdx].endSec;
+
+  let lo = 0;
+  let hi = lastIdx;
+  let idx = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (measureOffsets[mid] <= worldX) {
+      idx = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const m = measures[idx];
+  const localX = worldX - measureOffsets[idx];
+  const frac = Math.max(0, Math.min(1, (localX - m.contentStartX) / Math.max(10, m.contentEndX - m.contentStartX)));
+  return m.startSec + frac * (m.endSec - m.startSec);
 }
 
 const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
@@ -343,68 +247,48 @@ const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
     };
   }, [onExit]);
 
-  // Precompute diatonic mapping + hand assignment (Treble vs Bass) + duration class for fast 60fps score drawing
-  const scoreNotes = useMemo(() => {
-    // Check if track names explicitly hint Left Hand / Bass vs Right Hand / Melody
-    const lhTracks = new Set<number>();
-    const rhTracks = new Set<number>();
-    if (midiData.tracks.length >= 2) {
-      for (const tr of midiData.tracks) {
-        const lower = tr.name.toLowerCase();
-        if (/(left|lh|bass|伴奏|左手|comp|chord)/.test(lower)) lhTracks.add(tr.index);
-        else if (/(right|rh|melody|lead|右手|主旋律)/.test(lower)) rhTracks.add(tr.index);
-      }
+  // Precompute publication-grade VexFlow Grand Staff measures + cumulative X offsets
+  const engravedMeasures = useMemo(
+    () => buildEngravedMeasures(midiData, filteredNotes),
+    [midiData, filteredNotes]
+  );
+
+  const measureOffsets = useMemo(() => {
+    const offsets: number[] = [];
+    let acc = 0;
+    for (const m of engravedMeasures) {
+      offsets.push(acc);
+      acc += m.width;
     }
+    return offsets;
+  }, [engravedMeasures]);
 
-    const computed = filteredNotes.map((n) => {
-      const { step, isSharp } = midiToDiatonic(n.midi);
-      let isTreble: boolean;
-      if (lhTracks.has(n.track) && !rhTracks.has(n.track)) {
-        isTreble = n.midi >= 64; // rare high LH note moves up for readability
-      } else if (rhTracks.has(n.track) && !lhTracks.has(n.track)) {
-        isTreble = n.midi >= 55; // keep RH melody legible on treble staff
-      } else {
-        isTreble = n.midi >= 60;
-      }
-
-      const bpm = getBpmAtTime(midiData, n.startSec);
-      const beats = (n.durationSec * bpm) / 60;
-      const noteType: 'whole' | 'half' | 'quarter' | 'eighth' | 'sixteenth' =
-        beats >= 3.2 ? 'whole' : beats >= 1.55 ? 'half' : beats >= 0.72 ? 'quarter' : beats >= 0.36 ? 'eighth' : 'sixteenth';
-
-      return {
-        ...n,
-        step,
-        isSharp,
-        isTreble,
-        noteType,
-        xShift: 0,
-      };
-    });
-
-    // Engraving collision check: nudge upper notehead slightly right for adjacent seconds in same staff & onset
-    for (let i = 0; i < computed.length; i++) {
-      const a = computed[i];
-      for (let j = i + 1; j < computed.length; j++) {
-        const b = computed[j];
-        if (b.startSec - a.startSec > 0.035) break;
-        if (a.isTreble === b.isTreble && Math.abs(b.step - a.step) === 1 && a.xShift === 0) {
-          if (b.step > a.step) b.xShift = 1;
-          else a.xShift = 1;
-        }
-      }
-    }
-
-    return computed;
-  }, [midiData, filteredNotes]);
-
-  const timeSigParts = useMemo(() => {
+  const timeSigLabel = useMemo(() => {
     const first = midiData.timeSignatures[0];
-    return {
-      num: String(first?.numerator || 4),
-      den: String(first?.denominator || 4),
-    };
+    return `${first?.numerator || 4}/${first?.denominator || 4}`;
   }, [midiData.timeSignatures]);
+
+  // Bounded LRU cache for 2x DPR offscreen engraved measure bitmaps + pinned clef header
+  const measureCacheRef = useRef<Map<string, RenderedMeasureBitmap>>(new Map());
+  const headerCacheRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
+  const [fontsVersion, setFontsVersion] = useState(0);
+
+  // Clear bitmap caches whenever engraved musical content changes
+  useEffect(() => {
+    measureCacheRef.current.clear();
+    headerCacheRef.current = null;
+  }, [engravedMeasures, timeSigLabel, fontsVersion]);
+
+  // Guarantee Bravura / Academico fonts are ready before locking bitmaps
+  useEffect(() => {
+    let active = true;
+    ensureScoreFontsReady().then(() => {
+      if (active) setFontsVersion((v) => v + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // 60FPS Pure Stage Render Loop (Score + Falling Notes + Grand Piano Keyboard)
   useEffect(() => {
@@ -460,337 +344,185 @@ const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
       }
 
       // ================================================================
-      // 1. TOP: AUTHENTIC GRAND STAFF SHEET MUSIC (楽譜)
+      // 1. TOP: ULTRA-MODERN ENGRAVED GRAND STAFF (VexFlow 5 + Bravura)
       // ================================================================
       const scoreRes = resizeCanvas(scoreCanvasRef.current);
       if (scoreRes && scoreRes.ctx) {
         const { ctx: sCtx, width: sW, height: sH } = scoreRes;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const roundedH = Math.max(130, Math.round(sH));
+        const { trebleY, bassY, spacing, staffHeight } = computeGrandStaffGeometry(roundedH);
+        const extraTsPad = timeSigLabel.length >= 4 ? 12 : 0;
+        const headerW = (sW < 520 ? 88 : 106) + extraTsPad;
+        const playheadX = Math.max(headerW + 24, Math.min(sW * 0.25, headerW + 135));
 
-        // Warm concert-hall sheet music ivory background
-        const paperGrad = sCtx.createLinearGradient(0, 0, 0, sH);
-        paperGrad.addColorStop(0, '#fcfaf4');
-        paperGrad.addColorStop(1, '#f3efe6');
-        sCtx.fillStyle = paperGrad;
+        // Crisp pure white modern notation canvas (Dorico / MuseScore 4 style)
+        sCtx.fillStyle = '#ffffff';
         sCtx.fillRect(0, 0, sW, sH);
 
-        // Compute responsive staff line spacing so both staves fit cleanly on both desktop and mobile
-        const ls = Math.max(5.5, Math.min(10.5, sH / 20.5));
-        const staffH = ls * 4;
-        const staffGap = Math.max(ls * 3.4, Math.min(ls * 5.2, sH - staffH * 2 - ls * 4.4));
-        const totalStavesH = staffH * 2 + staffGap;
-        const trebleTopY = Math.max(ls * 2.2, (sH - totalStavesH) / 2 - ls * 0.15);
-        const trebleBottomY = trebleTopY + staffH;
-        const bassTopY = trebleBottomY + staffGap;
-        const bassBottomY = bassTopY + staffH;
+        const cacheKeyFor = (idx: number) => `${idx}:${roundedH}:${dpr}`;
+        const cache = measureCacheRef.current;
 
-        const inkColor = '#27272a';
-        const lineColor = 'rgba(39, 39, 42, 0.34)';
-        const headerWidth = sW < 520 ? 74 : 98;
-        const playheadX = Math.max(headerWidth + 28, Math.min(sW * 0.27, headerWidth + 160));
-        const scorePixelsPerSec = sW < 520 ? 110 : sW < 900 ? 140 : 170;
-
-        // Subtle horizontal staff lines across entire width
-        sCtx.strokeStyle = lineColor;
-        sCtx.lineWidth = 1;
-        for (let i = 0; i < 5; i++) {
-          const ty = Math.round(trebleTopY + i * ls) + 0.5;
-          const by = Math.round(bassTopY + i * ls) + 0.5;
-          sCtx.beginPath();
-          sCtx.moveTo(14, ty);
-          sCtx.lineTo(sW, ty);
-          sCtx.stroke();
-          sCtx.beginPath();
-          sCtx.moveTo(14, by);
-          sCtx.lineTo(sW, by);
-          sCtx.stroke();
-        }
-
-        // Clip scrolling music region cleanly to the right of the clef/time-sig margin
-        const visStartSec = curTime - (playheadX - headerWidth) / scorePixelsPerSec - 0.5;
-        const visEndSec = curTime + (sW - playheadX) / scorePixelsPerSec + 0.8;
-
-        sCtx.save();
-        sCtx.beginPath();
-        sCtx.rect(headerWidth - 4, 0, sW - headerWidth + 4, sH);
-        sCtx.clip();
-
-        // Barlines & Bar Numbers
-        sCtx.font = `700 ${Math.max(9, Math.round(ls * 1.15))}px ui-monospace, SFMono-Regular, monospace`;
-        sCtx.textBaseline = 'bottom';
-        for (const mk of midiData.barMarkers) {
-          if (mk.timeSec < visStartSec) continue;
-          if (mk.timeSec > visEndSec) break;
-          const bx = playheadX + (mk.timeSec - curTime) * scorePixelsPerSec;
-
-          if (mk.isBarStart) {
-            sCtx.strokeStyle = 'rgba(39, 39, 42, 0.36)';
-            sCtx.lineWidth = 1.1;
-            sCtx.beginPath();
-            sCtx.moveTo(Math.round(bx) + 0.5, trebleTopY);
-            sCtx.lineTo(Math.round(bx) + 0.5, bassBottomY);
-            sCtx.stroke();
-
-            sCtx.fillStyle = 'rgba(63, 63, 70, 0.58)';
-            sCtx.fillText(String(mk.bar), bx + 3, trebleTopY - 4);
-          } else {
-            sCtx.strokeStyle = 'rgba(39, 39, 42, 0.08)';
-            sCtx.lineWidth = 1;
-            sCtx.beginPath();
-            sCtx.moveTo(Math.round(bx) + 0.5, trebleTopY);
-            sCtx.lineTo(Math.round(bx) + 0.5, trebleBottomY);
-            sCtx.moveTo(Math.round(bx) + 0.5, bassTopY);
-            sCtx.lineTo(Math.round(bx) + 0.5, bassBottomY);
-            sCtx.stroke();
+        const getOrRenderMeasure = (idx: number): RenderedMeasureBitmap => {
+          const key = cacheKeyFor(idx);
+          const hit = cache.get(key);
+          if (hit) {
+            // Refresh LRU order
+            cache.delete(key);
+            cache.set(key, hit);
+            return hit;
           }
-        }
-
-        // Sustain Pedal bracket strip below bass staff
-        const pedY = Math.min(sH - 10, bassBottomY + ls * 1.85);
-        for (const seg of midiData.pedalSegments) {
-          if (seg.endSec < visStartSec) continue;
-          if (seg.startSec > visEndSec) break;
-          const px1 = Math.max(headerWidth, playheadX + (seg.startSec - curTime) * scorePixelsPerSec);
-          const px2 = playheadX + (seg.endSec - curTime) * scorePixelsPerSec;
-          const activeSeg = seg.startSec <= curTime && seg.endSec >= curTime;
-          sCtx.strokeStyle = activeSeg ? 'rgba(217, 119, 6, 0.9)' : 'rgba(113, 113, 122, 0.42)';
-          sCtx.lineWidth = activeSeg ? 1.8 : 1.1;
-          sCtx.beginPath();
-          sCtx.moveTo(px1, pedY - 4);
-          sCtx.lineTo(px1, pedY);
-          sCtx.lineTo(px2, pedY);
-          sCtx.lineTo(px2, pedY - 4);
-          sCtx.stroke();
-          if (px2 - px1 > 28) {
-            sCtx.fillStyle = activeSeg ? '#b45309' : 'rgba(82, 82, 91, 0.55)';
-            sCtx.font = `italic 700 ${Math.max(8, Math.round(ls * 1.05))}px Georgia, serif`;
-            sCtx.textBaseline = 'bottom';
-            sCtx.fillText('Ped.', px1 + 3, pedY - 1);
+          const bmp = renderMeasureBitmap(engravedMeasures[idx], roundedH, dpr);
+          cache.set(key, bmp);
+          if (cache.size > 28) {
+            const oldestKey = cache.keys().next().value;
+            if (oldestKey !== undefined) cache.delete(oldestKey);
           }
-        }
+          return bmp;
+        };
 
-        // Glowing subtle playhead vertical line
-        const glowGrad = sCtx.createLinearGradient(playheadX - 16, 0, playheadX + 16, 0);
-        glowGrad.addColorStop(0, 'rgba(16, 185, 129, 0)');
-        glowGrad.addColorStop(0.5, pedalDownNow ? 'rgba(245, 158, 11, 0.16)' : 'rgba(16, 185, 129, 0.16)');
-        glowGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
-        sCtx.fillStyle = glowGrad;
-        sCtx.fillRect(playheadX - 16, 0, 32, sH);
+        if (engravedMeasures.length > 0) {
+          // Compute exact interpolated scrollX anchored at playheadX
+          const curWorldX = getWorldXForTime(
+            curTime,
+            engravedMeasures,
+            measureOffsets,
+            cache,
+            cacheKeyFor
+          );
+          const scrollX = curWorldX - playheadX;
+          const visLeft = scrollX - 40;
+          const visRight = scrollX + sW + 40;
 
-        sCtx.strokeStyle = pedalDownNow ? 'rgba(217, 119, 6, 0.85)' : 'rgba(16, 185, 129, 0.85)';
-        sCtx.lineWidth = 2;
-        sCtx.beginPath();
-        sCtx.moveTo(playheadX, trebleTopY - ls * 1.4);
-        sCtx.lineTo(playheadX, bassBottomY + ls * 1.4);
-        sCtx.stroke();
-
-        // Draw Notes (with ledger lines, stems, flags, accidentals & active glow)
-        const noteRx = ls * 0.62;
-        const noteRy = ls * 0.45;
-        const stemLen = ls * 3.1;
-
-        for (const n of scoreNotes) {
-          if (n.endSec < visStartSec) continue;
-          if (n.startSec > visEndSec) break;
-
-          const nxBase = playheadX + (n.startSec - curTime) * scorePixelsPerSec;
-          const nx = nxBase + n.xShift * noteRx * 1.75;
-          const isNow = n.startSec <= curTime && n.endSec >= curTime;
-          const isPast = n.endSec < curTime;
-          const trackColor = trackColorMap.get(n.track) || '#10b981';
-
-          const ny = n.isTreble
-            ? trebleBottomY - (n.step - 2) * (ls / 2)
-            : bassBottomY - (n.step + 10) * (ls / 2);
-
-          // Skip extremely out-of-frame notes safely
-          if (ny < 6 || ny > sH - 6) continue;
-
+          // Clip scrolling engraved measures cleanly past the left clef header
           sCtx.save();
-          if (isPast) {
-            sCtx.globalAlpha = 0.42;
-          }
-
-          // Subtle horizontal duration tie tail for long notes (>= half note)
-          if (n.noteType === 'whole' || n.noteType === 'half' || n.endSec - n.startSec > 0.65) {
-            const tailEnd = playheadX + (n.endSec - curTime) * scorePixelsPerSec;
-            if (tailEnd > nx + noteRx + 4) {
-              sCtx.fillStyle = isNow ? trackColor : 'rgba(39, 39, 42, 0.14)';
-              sCtx.globalAlpha = isNow ? 0.34 : isPast ? 0.16 : 0.2;
-              drawRoundedRect(sCtx, nx + noteRx * 0.5, ny - ls * 0.22, Math.max(4, tailEnd - nx - noteRx * 0.5), ls * 0.44, ls * 0.22);
-              sCtx.fill();
-              sCtx.globalAlpha = isPast ? 0.42 : 1;
-            }
-          }
-
-          // Ledger lines
-          sCtx.strokeStyle = isNow ? trackColor : 'rgba(39, 39, 42, 0.48)';
-          sCtx.lineWidth = 1;
-          if (n.isTreble) {
-            // Above F5 (step >= 12)
-            for (let lsStep = 12; lsStep <= n.step; lsStep += 2) {
-              const ly = trebleBottomY - (lsStep - 2) * (ls / 2);
-              sCtx.beginPath();
-              sCtx.moveTo(nx - noteRx * 1.45, ly);
-              sCtx.lineTo(nx + noteRx * 1.45, ly);
-              sCtx.stroke();
-            }
-            // Below E4 (step <= 0)
-            for (let lsStep = 0; lsStep >= n.step; lsStep -= 2) {
-              const ly = trebleBottomY - (lsStep - 2) * (ls / 2);
-              sCtx.beginPath();
-              sCtx.moveTo(nx - noteRx * 1.45, ly);
-              sCtx.lineTo(nx + noteRx * 1.45, ly);
-              sCtx.stroke();
-            }
-          } else {
-            // Above A3 (step >= 0)
-            for (let lsStep = 0; lsStep <= n.step; lsStep += 2) {
-              const ly = bassBottomY - (lsStep + 10) * (ls / 2);
-              sCtx.beginPath();
-              sCtx.moveTo(nx - noteRx * 1.45, ly);
-              sCtx.lineTo(nx + noteRx * 1.45, ly);
-              sCtx.stroke();
-            }
-            // Below G2 (step <= -12)
-            for (let lsStep = -12; lsStep >= n.step; lsStep -= 2) {
-              const ly = bassBottomY - (lsStep + 10) * (ls / 2);
-              sCtx.beginPath();
-              sCtx.moveTo(nx - noteRx * 1.45, ly);
-              sCtx.lineTo(nx + noteRx * 1.45, ly);
-              sCtx.stroke();
-            }
-          }
-
-          // Active note halo
-          if (isNow) {
-            sCtx.fillStyle = trackColor;
-            sCtx.globalAlpha = 0.28;
-            sCtx.beginPath();
-            sCtx.arc(nx, ny, noteRx * 1.9, 0, Math.PI * 2);
-            sCtx.fill();
-            sCtx.globalAlpha = 1;
-          }
-
-          const noteInk = isNow ? trackColor : '#18181b';
-
-          // Sharp accidental symbol (♯)
-          if (n.isSharp) {
-            sCtx.fillStyle = noteInk;
-            sCtx.font = `700 ${Math.max(10, Math.round(ls * 1.65))}px Georgia, "Times New Roman", serif`;
-            sCtx.textAlign = 'right';
-            sCtx.textBaseline = 'middle';
-            sCtx.fillText('♯', nx - noteRx * 1.1, ny + 0.5);
-            sCtx.textAlign = 'left';
-          }
-
-          // Slanted elliptical note head
-          sCtx.save();
-          sCtx.translate(nx, ny);
-          sCtx.rotate(-0.28);
           sCtx.beginPath();
-          sCtx.ellipse(0, 0, noteRx, noteRy, 0, 0, Math.PI * 2);
-          if (n.noteType === 'whole' || n.noteType === 'half') {
-            sCtx.fillStyle = '#fcfaf4';
-            sCtx.fill();
-            sCtx.strokeStyle = noteInk;
-            sCtx.lineWidth = Math.max(1.4, ls * 0.22);
-            sCtx.stroke();
-          } else {
-            sCtx.fillStyle = noteInk;
-            sCtx.fill();
+          sCtx.rect(headerW - 8, 0, sW - headerW + 8, sH);
+          sCtx.clip();
+
+          // Soft vertical playhead wash behind notation so notes stay razor-sharp
+          const washGrad = sCtx.createLinearGradient(playheadX - 18, 0, playheadX + 18, 0);
+          washGrad.addColorStop(0, 'rgba(16, 185, 129, 0)');
+          washGrad.addColorStop(0.5, pedalDownNow ? 'rgba(245, 158, 11, 0.11)' : 'rgba(16, 185, 129, 0.11)');
+          washGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+          sCtx.fillStyle = washGrad;
+          sCtx.fillRect(playheadX - 18, 0, 36, sH);
+
+          // Composite cached Bravura measure bitmaps + active notehead highlight rings
+          let firstVisIdx = Math.max(0, findMeasureIndexAtTime(engravedMeasures, Math.max(0, curTime - 8)));
+          while (
+            firstVisIdx > 0 &&
+            measureOffsets[firstVisIdx] + engravedMeasures[firstVisIdx].width > visLeft
+          ) {
+            firstVisIdx--;
           }
-          sCtx.restore();
+          while (
+            firstVisIdx < engravedMeasures.length &&
+            measureOffsets[firstVisIdx] + engravedMeasures[firstVisIdx].width < visLeft
+          ) {
+            firstVisIdx++;
+          }
 
-          // Stem & Flag (except whole note)
-          if (n.noteType !== 'whole') {
-            const stemDown = n.isTreble ? n.step >= 6 : n.step >= -6;
-            const stemX = stemDown ? nx - noteRx * 0.85 : nx + noteRx * 0.85;
-            const stemY2 = stemDown ? ny + stemLen : ny - stemLen;
+          for (let i = firstVisIdx; i < engravedMeasures.length; i++) {
+            const mOffset = measureOffsets[i];
+            if (mOffset > visRight) break;
+            const bmp = getOrRenderMeasure(i);
+            const drawX = mOffset - scrollX;
 
-            sCtx.strokeStyle = noteInk;
-            sCtx.lineWidth = Math.max(1.1, ls * 0.14);
-            sCtx.beginPath();
-            sCtx.moveTo(stemX, ny);
-            sCtx.lineTo(stemX, stemY2);
-            sCtx.stroke();
+            // Draw engraved measure bitmap cleanly (logical CSS size, backing is 2x DPR)
+            sCtx.drawImage(bmp.canvas, drawX, 0, bmp.width, bmp.height);
 
-            // Eighth / Sixteenth flag curves
-            if (n.noteType === 'eighth' || n.noteType === 'sixteenth') {
-              const flagCount = n.noteType === 'sixteenth' ? 2 : 1;
-              sCtx.lineWidth = Math.max(1.2, ls * 0.16);
-              for (let f = 0; f < flagCount; f++) {
-                const fy = stemDown ? stemY2 - f * ls * 0.65 : stemY2 + f * ls * 0.65;
+            // Overlay crisp active notehead highlights directly on the engraved Bravura heads
+            for (const hit of bmp.hits) {
+              if (hit.startSec <= curTime && hit.endSec >= curTime) {
+                const col = trackColorMap.get(hit.track) || '#10b981';
+                const hx = drawX + hit.x;
+                const hy = hit.y;
+                sCtx.save();
+                sCtx.fillStyle = col;
+                sCtx.globalAlpha = 0.24;
                 sCtx.beginPath();
-                sCtx.moveTo(stemX, fy);
-                if (stemDown) {
-                  sCtx.quadraticCurveTo(stemX + ls * 0.95, fy - ls * 0.4, stemX + ls * 0.6, fy - ls * 1.35);
-                } else {
-                  sCtx.quadraticCurveTo(stemX + ls * 0.95, fy + ls * 0.4, stemX + ls * 0.6, fy + ls * 1.35);
-                }
+                sCtx.arc(hx, hy, Math.max(7, spacing * 1.15), 0, Math.PI * 2);
+                sCtx.fill();
+
+                sCtx.strokeStyle = col;
+                sCtx.globalAlpha = 0.85;
+                sCtx.lineWidth = 1.6;
+                sCtx.beginPath();
+                sCtx.ellipse(hx, hy, Math.max(5.5, spacing * 0.82), Math.max(4, spacing * 0.58), -0.25, 0, Math.PI * 2);
                 sCtx.stroke();
+                sCtx.restore();
               }
             }
           }
 
+          // Re-tint soft playhead line across the staves (behind header)
+          sCtx.save();
+          sCtx.strokeStyle = pedalDownNow ? 'rgba(217, 119, 6, 0.82)' : 'rgba(16, 185, 129, 0.82)';
+          sCtx.lineWidth = 1.8;
+          sCtx.beginPath();
+          sCtx.moveTo(playheadX, Math.max(8, trebleY - spacing * 1.4));
+          sCtx.lineTo(playheadX, Math.min(sH - 14, bassY + staffHeight + spacing * 1.2));
+          sCtx.stroke();
+          sCtx.restore();
+
+          // Sleek modern Ped. sustain bracket strip along bottom edge
+          const pedY = Math.min(sH - 6, bassY + staffHeight + spacing * 2.2);
+          for (const seg of midiData.pedalSegments) {
+            const px1 =
+              getWorldXForTime(seg.startSec, engravedMeasures, measureOffsets, cache, cacheKeyFor) -
+              scrollX;
+            const px2 =
+              getWorldXForTime(seg.endSec, engravedMeasures, measureOffsets, cache, cacheKeyFor) -
+              scrollX;
+            if (px2 < headerW - 6) continue;
+            if (px1 > sW + 6) break;
+
+            const activeSeg = seg.startSec <= curTime && seg.endSec >= curTime;
+            sCtx.strokeStyle = activeSeg ? 'rgba(217, 119, 6, 0.92)' : 'rgba(100, 116, 139, 0.35)';
+            sCtx.lineWidth = activeSeg ? 1.8 : 1.1;
+            const drawStart = Math.max(headerW - 4, px1);
+            sCtx.beginPath();
+            sCtx.moveTo(drawStart, pedY - 4);
+            sCtx.lineTo(drawStart, pedY);
+            sCtx.lineTo(px2, pedY);
+            sCtx.lineTo(px2, pedY - 4);
+            sCtx.stroke();
+
+            if (px2 - drawStart > 28) {
+              sCtx.fillStyle = activeSeg ? '#b45309' : 'rgba(100, 116, 139, 0.65)';
+              sCtx.font = `italic 700 ${Math.max(8, Math.round(spacing * 1.15))}px Georgia, "Times New Roman", serif`;
+              sCtx.textBaseline = 'bottom';
+              sCtx.fillText('Ped.', drawStart + 3, pedY - 1);
+            }
+          }
+
           sCtx.restore();
         }
 
-        sCtx.restore();
-
-        // Fixed Left Margin Panel (Brace + Treble/Bass Clefs + Time Signature)
-        const marginGrad = sCtx.createLinearGradient(0, 0, headerWidth, 0);
-        marginGrad.addColorStop(0, '#faf7f0');
-        marginGrad.addColorStop(0.84, '#f6f2e8');
-        marginGrad.addColorStop(1, 'rgba(246, 242, 232, 0)');
-        sCtx.fillStyle = marginGrad;
-        sCtx.fillRect(0, 0, headerWidth + 10, sH);
-
-        // Redraw staff lines cleanly inside left margin
-        sCtx.strokeStyle = lineColor;
-        sCtx.lineWidth = 1;
-        for (let i = 0; i < 5; i++) {
-          const ty = Math.round(trebleTopY + i * ls) + 0.5;
-          const by = Math.round(bassTopY + i * ls) + 0.5;
-          sCtx.beginPath();
-          sCtx.moveTo(14, ty);
-          sCtx.lineTo(headerWidth - 4, ty);
-          sCtx.moveTo(14, by);
-          sCtx.lineTo(headerWidth - 4, by);
-          sCtx.stroke();
+        // Stamp crisp pinned left Grand Staff header canvas (Brace + Bravura Clefs + Time Signature)
+        const hKey = `${headerW}:${roundedH}:${dpr}:${timeSigLabel}`;
+        if (!headerCacheRef.current || headerCacheRef.current.key !== hKey) {
+          headerCacheRef.current = {
+            key: hKey,
+            canvas: renderPinnedScoreHeader(headerW, roundedH, dpr, timeSigLabel),
+          };
         }
+        sCtx.drawImage(headerCacheRef.current.canvas, 0, 0, headerW, roundedH);
 
-        // Left connecting vertical barline + curly grand brace
-        sCtx.strokeStyle = inkColor;
-        sCtx.lineWidth = 1.6;
-        sCtx.beginPath();
-        sCtx.moveTo(14.5, trebleTopY);
-        sCtx.lineTo(14.5, bassBottomY);
-        sCtx.stroke();
+        // Soft seamless feather edge so scrolling measures glide gently underneath the clefs
+        const featherGrad = sCtx.createLinearGradient(headerW - 2, 0, headerW + 14, 0);
+        featherGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+        featherGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        sCtx.fillStyle = featherGrad;
+        sCtx.fillRect(headerW - 2, 0, 16, sH);
 
-        drawGrandBrace(sCtx, 6, trebleTopY, bassBottomY, inkColor);
-
-        const clefX = sW < 520 ? 34 : 40;
-        drawTrebleClef(sCtx, clefX, trebleBottomY, ls, inkColor);
-        drawBassClef(sCtx, clefX, bassBottomY, ls, inkColor);
-
-        // Time signature numerals on both staves
-        const tsX = sW < 520 ? 58 : 70;
-        sCtx.fillStyle = inkColor;
-        sCtx.font = `800 ${Math.round(ls * 2.15)}px Georgia, "Times New Roman", serif`;
-        sCtx.textAlign = 'center';
-        sCtx.textBaseline = 'middle';
-        sCtx.fillText(timeSigParts.num, tsX, trebleTopY + ls * 1.05);
-        sCtx.fillText(timeSigParts.den, tsX, trebleTopY + ls * 3.05);
-        sCtx.fillText(timeSigParts.num, tsX, bassTopY + ls * 1.05);
-        sCtx.fillText(timeSigParts.den, tsX, bassTopY + ls * 3.05);
-        sCtx.textAlign = 'left';
-
-        // Crisp dark stage shadow seam between Score and Falling Notes
-        const seamGrad = sCtx.createLinearGradient(0, sH - 10, 0, sH);
-        seamGrad.addColorStop(0, 'rgba(0,0,0,0)');
-        seamGrad.addColorStop(1, 'rgba(0,0,0,0.22)');
+        // Crisp subtle seam shadow separating bright white sheet music from dark falling notes stage
+        const seamGrad = sCtx.createLinearGradient(0, sH - 8, 0, sH);
+        seamGrad.addColorStop(0, 'rgba(15, 23, 42, 0)');
+        seamGrad.addColorStop(1, 'rgba(15, 23, 42, 0.16)');
         sCtx.fillStyle = seamGrad;
-        sCtx.fillRect(0, sH - 10, sW, 10);
+        sCtx.fillRect(0, sH - 8, sW, 8);
       }
 
       // ================================================================
@@ -977,31 +709,42 @@ const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
   }, [
     midiData,
     filteredNotes,
-    scoreNotes,
+    engravedMeasures,
+    measureOffsets,
+    timeSigLabel,
     noteRange,
     keyboardLayout,
     trackColorMap,
     waterfallWindowSec,
-    timeSigParts,
     isPlayingRef,
     playTimeRef,
     manualActiveKeysRef,
     getExactCurrentSongTime,
+    fontsVersion,
   ]);
 
-  // Interactive score horizontal drag/tap seek
+  // Interactive score horizontal drag seek mapped exactly to engraved measure coordinates
   const handleScorePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     wakeControls();
     const canvas = e.currentTarget;
     canvas.setPointerCapture(e.pointerId);
     const startX = e.clientX;
-    const startTime = playTimeRef.current;
-    const width = canvas.getBoundingClientRect().width || 600;
-    const pps = width < 520 ? 110 : width < 900 ? 140 : 170;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const roundedH = Math.max(130, Math.round(rect.height));
+    const cacheKeyFor = (idx: number) => `${idx}:${roundedH}:${dpr}`;
+    const startWorldX = getWorldXForTime(
+      playTimeRef.current,
+      engravedMeasures,
+      measureOffsets,
+      measureCacheRef.current,
+      cacheKeyFor
+    );
 
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
-      onSeek(startTime - dx / pps);
+      const targetTime = getTimeForWorldX(startWorldX - dx, engravedMeasures, measureOffsets);
+      onSeek(targetTime);
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);

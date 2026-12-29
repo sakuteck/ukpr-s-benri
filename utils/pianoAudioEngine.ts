@@ -1,6 +1,181 @@
-import { SplendidGrandPiano, CacheStorage, NoteHandle, LoadProgress } from 'smplr';
+import { SplendidGrandPiano, NoteHandle, LoadProgress } from 'smplr';
 
 export type PianoVoicing = 'concert' | 'warm' | 'studio';
+
+export interface PianoCacheStats {
+  count: number;
+  totalBytes: number;
+  persisted: boolean;
+}
+
+const MAX_POLYPHONY = 64;
+export const PIANO_CACHE_NAME = 'ukpr-steinway-grand-v1';
+const SW_PIANO_CACHE_NAME = 'steinway-piano-samples-v1';
+
+let persistRequested = false;
+
+async function requestPersistentStorage(): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.storage?.persist) {
+    return false;
+  }
+  try {
+    const already = await navigator.storage.persisted?.();
+    if (already) return true;
+    if (!persistRequested) {
+      persistRequested = true;
+      return await navigator.storage.persist();
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Inspects both dedicated Cache API storage and Service Worker runtime cache
+ * for Steinway piano sample coverage & byte size.
+ */
+export async function getPianoCacheStats(): Promise<PianoCacheStats> {
+  if (typeof caches === 'undefined') {
+    return { count: 0, totalBytes: 0, persisted: false };
+  }
+  const seen = new Set<string>();
+  let totalBytes = 0;
+
+  for (const name of [PIANO_CACHE_NAME, SW_PIANO_CACHE_NAME]) {
+    try {
+      const exists = await caches.has(name);
+      if (!exists) continue;
+      const cache = await caches.open(name);
+      const keys = await cache.keys();
+      for (const req of keys) {
+        if (seen.has(req.url)) continue;
+        seen.add(req.url);
+        try {
+          const res = await cache.match(req);
+          if (res) {
+            const cl = res.headers.get('content-length');
+            if (cl) {
+              totalBytes += parseInt(cl, 10) || 0;
+            } else {
+              const buf = await res.clone().arrayBuffer();
+              totalBytes += buf.byteLength;
+            }
+          }
+        } catch {
+          // ignore individual entry sizing errors
+        }
+      }
+    } catch {
+      // ignore inaccessible cache
+    }
+  }
+
+  let persisted = false;
+  try {
+    persisted = (await navigator.storage?.persisted?.()) ?? false;
+  } catch {
+    persisted = false;
+  }
+
+  return { count: seen.size, totalBytes, persisted };
+}
+
+export async function clearPianoCache(): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  await Promise.all([
+    caches.delete(PIANO_CACHE_NAME).catch(() => false),
+    caches.delete(SW_PIANO_CACHE_NAME).catch(() => false),
+  ]);
+}
+
+/**
+ * Bulletproof Cache API storage implementation for smplr:
+ * - Requests persistent storage so iOS/Android won't evict samples
+ * - Shares hits with Workbox Service Worker runtime cache
+ * - Retries transient network errors with exponential backoff
+ * - Only caches valid HTTP 200 responses (never poisons cache with errors)
+ */
+class RobustPianoCacheStorage {
+  private cachePromise: Promise<Cache | null> | null = null;
+  private swCachePromise: Promise<Cache | null> | null = null;
+
+  constructor(private cacheName: string) {
+    if (typeof caches !== 'undefined') {
+      this.cachePromise = caches.open(cacheName).catch(() => null);
+      this.swCachePromise = caches.open(SW_PIANO_CACHE_NAME).catch(() => null);
+      requestPersistentStorage().catch(() => {});
+    }
+  }
+
+  public async fetch(url: string): Promise<Response> {
+    const request = new Request(url, { mode: 'cors' });
+
+    // 1. Check dedicated sample cache first
+    if (this.cachePromise) {
+      const cache = await this.cachePromise;
+      if (cache) {
+        const hit = await cache.match(request, { ignoreSearch: true }).catch(() => undefined);
+        if (hit && hit.ok && hit.status === 200) {
+          return hit;
+        }
+      }
+    }
+
+    // 2. Fallback: check Service Worker runtime cache
+    if (this.swCachePromise) {
+      const swCache = await this.swCachePromise;
+      if (swCache) {
+        const hit = await swCache.match(request, { ignoreSearch: true }).catch(() => undefined);
+        if (hit && hit.ok && hit.status === 200) {
+          // Mirror into dedicated cache for fastest future reads
+          if (this.cachePromise) {
+            const cache = await this.cachePromise;
+            cache?.put(request, hit.clone()).catch(() => {});
+          }
+          return hit;
+        }
+      }
+    }
+
+    // 3. Global cache lookup fallback
+    if (typeof caches !== 'undefined') {
+      const globalHit = await caches.match(url, { ignoreSearch: true }).catch(() => undefined);
+      if (globalHit && globalHit.ok && globalHit.status === 200) {
+        return globalHit;
+      }
+    }
+
+    // 4. Network fetch with exponential backoff retries
+    const backoffs = [0, 350, 900];
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt < backoffs.length; attempt++) {
+      if (backoffs[attempt] > 0) {
+        await new Promise((r) => setTimeout(r, backoffs[attempt]));
+      }
+      try {
+        const res = await fetch(request);
+        if (res.ok && res.status === 200) {
+          if (this.cachePromise) {
+            const cache = await this.cachePromise;
+            if (cache) {
+              cache.put(request, res.clone()).catch(() => {});
+            }
+          }
+          return res;
+        }
+        lastError = new Error(`HTTP ${res.status} loading ${url}`);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`Failed to fetch sample: ${url}`);
+  }
+}
 
 interface ActiveSampleVoice {
   id: string;
@@ -11,8 +186,6 @@ interface ActiveSampleVoice {
   released: boolean;
   sustainedByPedal: boolean;
 }
-
-const MAX_POLYPHONY = 64;
 
 function midiToStretchCents(midi: number): number {
   const normalized = (midi - 60) / 39; // -1 at A0, +1 at C8
@@ -25,8 +198,8 @@ function midiToStretchCents(midi: number): number {
 /**
  * Studio-grade Concert Grand Piano Engine powered by genuine multi-velocity
  * Steinway grand piano samples (SplendidGrandPiano via smplr, MIT + Public Domain samples),
- * routed through custom soundboard EQ, concert-hall convolution reverb, pedal string
- * resonance, and transparent mastering dynamics.
+ * backed by persistent Cache API + Service Worker caching, soundboard EQ, concert-hall
+ * convolution reverb, pedal string resonance, and transparent mastering dynamics.
  */
 export class ConcertGrandPianoEngine {
   private ctx: AudioContext | null = null;
@@ -69,21 +242,19 @@ export class ConcertGrandPianoEngine {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx();
+      this.ctx = new AudioCtx({ latencyHint: 'playback' });
       this.setupStudioGraph(this.ctx);
       this.initSteinwaySampler(this.ctx);
     }
 
     if (this.ctx.state === 'suspended') {
-      await this.ctx.resume();
+      await this.ctx.resume().catch(() => {});
     }
 
     if (this.readyPromise && !this.samplesReady) {
-      // Wait for Steinway samples to decode (instant when served from CacheStorage)
-      // Cap wait at 15s so slow networks never stall UI indefinitely
       await Promise.race([
         this.readyPromise,
-        new Promise<void>((resolve) => window.setTimeout(resolve, 15000)),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 25000)),
       ]);
     }
 
@@ -94,8 +265,18 @@ export class ConcertGrandPianoEngine {
     return this.ctx;
   }
 
+  public async resumeIfSuspended(): Promise<void> {
+    if (this.ctx && this.ctx.state === 'suspended') {
+      await this.ctx.resume().catch(() => {});
+    }
+  }
+
   public isLoaded(): boolean {
     return this.samplesReady;
+  }
+
+  public getAudioContext(): AudioContext | null {
+    return this.ctx;
   }
 
   private setupStudioGraph(ctx: AudioContext): void {
@@ -172,12 +353,7 @@ export class ConcertGrandPianoEngine {
   private initSteinwaySampler(ctx: AudioContext): void {
     if (!this.pianoInputGain) return;
 
-    let storage;
-    try {
-      storage = CacheStorage('ukpr-steinway-grand-v1');
-    } catch {
-      storage = undefined;
-    }
+    const storage = new RobustPianoCacheStorage(PIANO_CACHE_NAME);
 
     const piano = SplendidGrandPiano(ctx, {
       storage,
@@ -250,7 +426,6 @@ export class ConcertGrandPianoEngine {
 
     const now = this.ctx.currentTime;
     if (this.voicing === 'concert') {
-      // Steinway Model D: Deep singing bass, balanced warm wooden mids, airy open bloom
       this.soundboardLow.gain.setTargetAtTime(1.8, now, 0.03);
       this.soundboardMid.frequency.setTargetAtTime(340, now, 0.03);
       this.soundboardMid.gain.setTargetAtTime(1.1, now, 0.03);
@@ -258,7 +433,6 @@ export class ConcertGrandPianoEngine {
       this.soundboardAir.gain.setTargetAtTime(1.2, now, 0.03);
       this.toneTopFilter.frequency.setTargetAtTime(19500, now, 0.03);
     } else if (this.voicing === 'warm') {
-      // Intimate Felt Grand: Rich low-mid body, gentle felt hammer softening
       this.soundboardLow.gain.setTargetAtTime(2.9, now, 0.03);
       this.soundboardMid.frequency.setTargetAtTime(260, now, 0.03);
       this.soundboardMid.gain.setTargetAtTime(1.8, now, 0.03);
@@ -266,7 +440,6 @@ export class ConcertGrandPianoEngine {
       this.soundboardAir.gain.setTargetAtTime(-2.5, now, 0.03);
       this.toneTopFilter.frequency.setTargetAtTime(4400, now, 0.03);
     } else {
-      // CFX Concert Studio: Crisp upper-partial clarity, tight articulate transient projection
       this.soundboardLow.gain.setTargetAtTime(0.6, now, 0.03);
       this.soundboardMid.frequency.setTargetAtTime(1750, now, 0.03);
       this.soundboardMid.gain.setTargetAtTime(1.8, now, 0.03);
@@ -310,7 +483,6 @@ export class ConcertGrandPianoEngine {
     const clampedMidi = Math.max(21, Math.min(108, Math.round(midi)));
     const voiceId = `${channel}:${clampedMidi}`;
 
-    // Smoothly damp prior voice if the same pitch is re-triggered
     const existing = this.activeVoices.get(voiceId);
     if (existing && !existing.released) {
       existing.released = true;
@@ -322,7 +494,6 @@ export class ConcertGrandPianoEngine {
       this.activeVoices.delete(voiceId);
     }
 
-    // Apply Una Corda (Soft Pedal CC#67) & Voicing musical velocity curve
     const softPedal = this.softPedalByChannel.get(channel) || false;
     const baseVel = Math.max(8, Math.min(127, Math.round(velocity))) * (softPedal ? 0.68 : 1.0);
 
@@ -339,7 +510,6 @@ export class ConcertGrandPianoEngine {
       mappedVel = Math.min(127, Math.max(12, Math.round(Math.pow(baseVel / 127, 0.85) * 127)));
       ampRelease = 0.28 - pitchNorm * 0.12;
     } else {
-      // Steinway Model D Concert Grand
       mappedVel = Math.min(127, Math.max(10, Math.round(baseVel)));
       ampRelease = 0.36 - pitchNorm * 0.14;
       if (softPedal) {
@@ -377,7 +547,6 @@ export class ConcertGrandPianoEngine {
     const voice = this.activeVoices.get(voiceId);
     if (!voice || voice.released) return;
 
-    // Sustain Pedal (CC#64) keeps string ringing naturally until pedal lifts
     if (this.sustainPedalByChannel.get(channel)) {
       voice.sustainedByPedal = true;
       return;
@@ -411,7 +580,6 @@ export class ConcertGrandPianoEngine {
         this.pedalResonanceGain.gain.setTargetAtTime(anyDown ? 0.16 : 0, when, 0.04);
       }
 
-      // Pedal released -> damp all voices held exclusively by sustain pedal
       if (wasDown && !isDown) {
         for (const [id, voice] of Array.from(this.activeVoices.entries())) {
           if (voice.channel === channel && voice.sustainedByPedal && !voice.released) {
