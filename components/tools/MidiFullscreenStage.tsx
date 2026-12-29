@@ -350,11 +350,11 @@ const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
       if (scoreRes && scoreRes.ctx) {
         const { ctx: sCtx, width: sW, height: sH } = scoreRes;
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const roundedH = Math.max(130, Math.round(sH));
+        const roundedH = Math.max(175, Math.round(sH));
         const { trebleY, bassY, spacing, staffHeight } = computeGrandStaffGeometry(roundedH);
-        const extraTsPad = timeSigLabel.length >= 4 ? 12 : 0;
-        const headerW = (sW < 520 ? 88 : 106) + extraTsPad;
-        const playheadX = Math.max(headerW + 24, Math.min(sW * 0.25, headerW + 135));
+        const extraTsPad = timeSigLabel.length >= 4 ? 10 : 0;
+        const headerW = (sW < 520 ? 78 : 96) + extraTsPad;
+        const playheadX = Math.max(headerW + 18, Math.min(sW * 0.24, headerW + 120));
 
         // Crisp pure white modern notation canvas (Dorico / MuseScore 4 style)
         sCtx.fillStyle = '#ffffff';
@@ -367,14 +367,13 @@ const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
           const key = cacheKeyFor(idx);
           const hit = cache.get(key);
           if (hit) {
-            // Refresh LRU order
             cache.delete(key);
             cache.set(key, hit);
             return hit;
           }
           const bmp = renderMeasureBitmap(engravedMeasures[idx], roundedH, dpr);
           cache.set(key, bmp);
-          if (cache.size > 28) {
+          if (cache.size > 16) {
             const oldestKey = cache.keys().next().value;
             if (oldestKey !== undefined) cache.delete(oldestKey);
           }
@@ -382,106 +381,122 @@ const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
         };
 
         if (engravedMeasures.length > 0) {
-          // Compute exact interpolated scrollX anchored at playheadX
-          const curWorldX = getWorldXForTime(
-            curTime,
-            engravedMeasures,
-            measureOffsets,
-            cache,
-            cacheKeyFor
-          );
-          const scrollX = curWorldX - playheadX;
-          const visLeft = scrollX - 40;
-          const visRight = scrollX + sW + 40;
+          // Determine current measure & exact intra-measure progress so widened dense bars never drift or gap
+          const curIdx = findMeasureIndexAtTime(engravedMeasures, curTime);
+          const curMeta = engravedMeasures[curIdx];
+          const curBmp = getOrRenderMeasure(curIdx);
+          const curDur = Math.max(0.05, curMeta.endSec - curMeta.startSec);
+          const curFrac = Math.max(0, Math.min(1, (curTime - curMeta.startSec) / curDur));
+          const curLocalPlayhead =
+            curBmp.contentStartX + curFrac * Math.max(10, curBmp.contentEndX - curBmp.contentStartX);
+          const curMeasureDrawX = Math.round(playheadX - curLocalPlayhead);
 
           // Clip scrolling engraved measures cleanly past the left clef header
           sCtx.save();
           sCtx.beginPath();
-          sCtx.rect(headerW - 8, 0, sW - headerW + 8, sH);
+          sCtx.rect(headerW, 0, sW - headerW, sH);
           sCtx.clip();
 
-          // Soft vertical playhead wash behind notation so notes stay razor-sharp
-          const washGrad = sCtx.createLinearGradient(playheadX - 18, 0, playheadX + 18, 0);
+          // Build exact screen positions of visible measures outward from curIdx (ZERO gaps, ZERO overlap!)
+          const visibleItems: { idx: number; drawX: number; bmp: RenderedMeasureBitmap }[] = [
+            { idx: curIdx, drawX: curMeasureDrawX, bmp: curBmp },
+          ];
+
+          // Walk backward from curIdx
+          let leftEdgeX = curMeasureDrawX;
+          for (let i = curIdx - 1; i >= 0 && leftEdgeX > headerW - 24; i--) {
+            const bmp = getOrRenderMeasure(i);
+            leftEdgeX -= bmp.width;
+            visibleItems.unshift({ idx: i, drawX: leftEdgeX, bmp });
+          }
+
+          // Walk forward from curIdx
+          let rightEdgeX = curMeasureDrawX + curBmp.width;
+          for (let i = curIdx + 1; i < engravedMeasures.length && rightEdgeX < sW + 24; i++) {
+            const bmp = getOrRenderMeasure(i);
+            visibleItems.push({ idx: i, drawX: rightEdgeX, bmp });
+            rightEdgeX += bmp.width;
+          }
+
+          // Draw engraved Bravura measure bitmaps flush edge-to-edge
+          for (const item of visibleItems) {
+            sCtx.drawImage(item.bmp.canvas, item.drawX, 0, item.bmp.width, item.bmp.height);
+          }
+
+          // Soft vertical playhead highlight line over staves (subtle so notes stay crisp)
+          const washGrad = sCtx.createLinearGradient(playheadX - 14, 0, playheadX + 14, 0);
           washGrad.addColorStop(0, 'rgba(16, 185, 129, 0)');
-          washGrad.addColorStop(0.5, pedalDownNow ? 'rgba(245, 158, 11, 0.11)' : 'rgba(16, 185, 129, 0.11)');
+          washGrad.addColorStop(0.5, pedalDownNow ? 'rgba(245, 158, 11, 0.14)' : 'rgba(16, 185, 129, 0.14)');
           washGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
           sCtx.fillStyle = washGrad;
-          sCtx.fillRect(playheadX - 18, 0, 36, sH);
+          sCtx.fillRect(playheadX - 14, 0, 28, sH);
 
-          // Composite cached Bravura measure bitmaps + active notehead highlight rings
-          let firstVisIdx = Math.max(0, findMeasureIndexAtTime(engravedMeasures, Math.max(0, curTime - 8)));
-          while (
-            firstVisIdx > 0 &&
-            measureOffsets[firstVisIdx] + engravedMeasures[firstVisIdx].width > visLeft
-          ) {
-            firstVisIdx--;
-          }
-          while (
-            firstVisIdx < engravedMeasures.length &&
-            measureOffsets[firstVisIdx] + engravedMeasures[firstVisIdx].width < visLeft
-          ) {
-            firstVisIdx++;
-          }
-
-          for (let i = firstVisIdx; i < engravedMeasures.length; i++) {
-            const mOffset = measureOffsets[i];
-            if (mOffset > visRight) break;
-            const bmp = getOrRenderMeasure(i);
-            const drawX = mOffset - scrollX;
-
-            // Draw engraved measure bitmap cleanly (logical CSS size, backing is 2x DPR)
-            sCtx.drawImage(bmp.canvas, drawX, 0, bmp.width, bmp.height);
-
-            // Overlay crisp active notehead highlights directly on the engraved Bravura heads
-            for (const hit of bmp.hits) {
+          // Overlay crisp active notehead highlights directly on the engraved Bravura heads
+          for (const item of visibleItems) {
+            for (const hit of item.bmp.hits) {
               if (hit.startSec <= curTime && hit.endSec >= curTime) {
                 const col = trackColorMap.get(hit.track) || '#10b981';
-                const hx = drawX + hit.x;
+                const hx = item.drawX + hit.x;
                 const hy = hit.y;
                 sCtx.save();
                 sCtx.fillStyle = col;
-                sCtx.globalAlpha = 0.24;
+                sCtx.globalAlpha = 0.25;
                 sCtx.beginPath();
-                sCtx.arc(hx, hy, Math.max(7, spacing * 1.15), 0, Math.PI * 2);
+                sCtx.arc(hx, hy, Math.max(7.5, spacing * 1.15), 0, Math.PI * 2);
                 sCtx.fill();
 
                 sCtx.strokeStyle = col;
-                sCtx.globalAlpha = 0.85;
+                sCtx.globalAlpha = 0.9;
                 sCtx.lineWidth = 1.6;
                 sCtx.beginPath();
-                sCtx.ellipse(hx, hy, Math.max(5.5, spacing * 0.82), Math.max(4, spacing * 0.58), -0.25, 0, Math.PI * 2);
+                sCtx.ellipse(hx, hy, Math.max(5.5, spacing * 0.84), Math.max(4, spacing * 0.58), -0.25, 0, Math.PI * 2);
                 sCtx.stroke();
                 sCtx.restore();
               }
             }
           }
 
-          // Re-tint soft playhead line across the staves (behind header)
+          // Crisp vertical playhead cursor line
           sCtx.save();
-          sCtx.strokeStyle = pedalDownNow ? 'rgba(217, 119, 6, 0.82)' : 'rgba(16, 185, 129, 0.82)';
-          sCtx.lineWidth = 1.8;
+          sCtx.strokeStyle = pedalDownNow ? 'rgba(217, 119, 6, 0.88)' : 'rgba(16, 185, 129, 0.88)';
+          sCtx.lineWidth = 2;
           sCtx.beginPath();
-          sCtx.moveTo(playheadX, Math.max(8, trebleY - spacing * 1.4));
-          sCtx.lineTo(playheadX, Math.min(sH - 14, bassY + staffHeight + spacing * 1.2));
+          sCtx.moveTo(playheadX, Math.max(8, trebleY - spacing * 1.2));
+          sCtx.lineTo(playheadX, Math.min(sH - 12, bassY + staffHeight + spacing * 1.1));
           sCtx.stroke();
           sCtx.restore();
 
-          // Sleek modern Ped. sustain bracket strip along bottom edge
-          const pedY = Math.min(sH - 6, bassY + staffHeight + spacing * 2.2);
+          // Sleek modern Ped. sustain bracket strip along bottom edge mapped onto visible measures
+          const pedY = Math.min(sH - 5, bassY + staffHeight + spacing * 1.9);
+          const timeToDrawX = (t: number): number | null => {
+            for (const item of visibleItems) {
+              const m = engravedMeasures[item.idx];
+              if (t >= m.startSec && t <= m.endSec) {
+                const f = (t - m.startSec) / Math.max(0.05, m.endSec - m.startSec);
+                return item.drawX + item.bmp.contentStartX + f * Math.max(10, item.bmp.contentEndX - item.bmp.contentStartX);
+              }
+            }
+            const firstM = engravedMeasures[visibleItems[0].idx];
+            const lastItem = visibleItems[visibleItems.length - 1];
+            const lastM = engravedMeasures[lastItem.idx];
+            if (t < firstM.startSec) return headerW - 10;
+            if (t > lastM.endSec) return sW + 10;
+            return null;
+          };
+
           for (const seg of midiData.pedalSegments) {
-            const px1 =
-              getWorldXForTime(seg.startSec, engravedMeasures, measureOffsets, cache, cacheKeyFor) -
-              scrollX;
-            const px2 =
-              getWorldXForTime(seg.endSec, engravedMeasures, measureOffsets, cache, cacheKeyFor) -
-              scrollX;
-            if (px2 < headerW - 6) continue;
-            if (px1 > sW + 6) break;
+            const firstVisM = engravedMeasures[visibleItems[0].idx];
+            const lastVisM = engravedMeasures[visibleItems[visibleItems.length - 1].idx];
+            if (seg.endSec < firstVisM.startSec) continue;
+            if (seg.startSec > lastVisM.endSec) break;
+            const px1 = timeToDrawX(seg.startSec);
+            const px2 = timeToDrawX(seg.endSec);
+            if (px1 === null || px2 === null) continue;
 
             const activeSeg = seg.startSec <= curTime && seg.endSec >= curTime;
-            sCtx.strokeStyle = activeSeg ? 'rgba(217, 119, 6, 0.92)' : 'rgba(100, 116, 139, 0.35)';
+            sCtx.strokeStyle = activeSeg ? 'rgba(217, 119, 6, 0.92)' : 'rgba(100, 116, 139, 0.42)';
             sCtx.lineWidth = activeSeg ? 1.8 : 1.1;
-            const drawStart = Math.max(headerW - 4, px1);
+            const drawStart = Math.max(headerW, px1);
             sCtx.beginPath();
             sCtx.moveTo(drawStart, pedY - 4);
             sCtx.lineTo(drawStart, pedY);
@@ -490,8 +505,8 @@ const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
             sCtx.stroke();
 
             if (px2 - drawStart > 28) {
-              sCtx.fillStyle = activeSeg ? '#b45309' : 'rgba(100, 116, 139, 0.65)';
-              sCtx.font = `italic 700 ${Math.max(8, Math.round(spacing * 1.15))}px Georgia, "Times New Roman", serif`;
+              sCtx.fillStyle = activeSeg ? '#b45309' : 'rgba(100, 116, 139, 0.72)';
+              sCtx.font = `italic 700 ${Math.max(8, Math.round(spacing * 1.1))}px Georgia, "Times New Roman", serif`;
               sCtx.textBaseline = 'bottom';
               sCtx.fillText('Ped.', drawStart + 3, pedY - 1);
             }
@@ -510,19 +525,16 @@ const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
         }
         sCtx.drawImage(headerCacheRef.current.canvas, 0, 0, headerW, roundedH);
 
-        // Soft seamless feather edge so scrolling measures glide gently underneath the clefs
-        const featherGrad = sCtx.createLinearGradient(headerW - 2, 0, headerW + 14, 0);
-        featherGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-        featherGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        sCtx.fillStyle = featherGrad;
-        sCtx.fillRect(headerW - 2, 0, 16, sH);
+        // Razor-sharp subtle vertical rule separating pinned clefs from scrolling notation (no blurry white fog!)
+        sCtx.fillStyle = '#e2e8f0';
+        sCtx.fillRect(headerW - 1, 0, 1, sH);
 
         // Crisp subtle seam shadow separating bright white sheet music from dark falling notes stage
-        const seamGrad = sCtx.createLinearGradient(0, sH - 8, 0, sH);
+        const seamGrad = sCtx.createLinearGradient(0, sH - 6, 0, sH);
         seamGrad.addColorStop(0, 'rgba(15, 23, 42, 0)');
-        seamGrad.addColorStop(1, 'rgba(15, 23, 42, 0.16)');
+        seamGrad.addColorStop(1, 'rgba(15, 23, 42, 0.14)');
         sCtx.fillStyle = seamGrad;
-        sCtx.fillRect(0, sH - 8, sW, 8);
+        sCtx.fillRect(0, sH - 6, sW, 6);
       }
 
       // ================================================================
@@ -731,7 +743,7 @@ const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
     const startX = e.clientX;
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const roundedH = Math.max(130, Math.round(rect.height));
+    const roundedH = Math.max(175, Math.round(rect.height));
     const cacheKeyFor = (idx: number) => `${idx}:${roundedH}:${dpr}`;
     const startWorldX = getWorldXForTime(
       playTimeRef.current,
@@ -803,7 +815,7 @@ const MidiFullscreenStage: React.FC<MidiFullscreenStageProps> = ({
       className="fixed inset-0 z-[99999] bg-[#0b0d12] h-[100dvh] w-full flex flex-col overflow-hidden select-none safe-pt safe-pb safe-pl safe-pr"
     >
       {/* 1. SHEET MUSIC (GRAND STAFF) */}
-      <div className="relative h-[30%] min-h-[145px] max-h-[260px] w-full shrink-0">
+      <div className="relative h-[40%] min-h-[205px] sm:h-[36%] sm:min-h-[225px] max-h-[300px] w-full shrink-0 bg-white">
         <canvas
           ref={scoreCanvasRef}
           onPointerDown={handleScorePointerDown}

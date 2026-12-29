@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Ruler,
-  Sliders,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -16,8 +15,8 @@ import {
   Trash2,
   Check,
   Compass,
-  Move,
-  Info
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 type AnchorEdge = 'top' | 'bottom' | 'left' | 'right' | 'center';
@@ -87,6 +86,7 @@ const RadiusMeasurer: React.FC = () => {
   const [strokeWidth, setStrokeWidth] = useState<number>(2);
   const [fillTargetArea, setFillTargetArea] = useState<boolean>(true);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [showDetails, setShowDetails] = useState<boolean>(false);
 
   // Pan offset for vertex positioning (in px)
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -534,95 +534,79 @@ const RadiusMeasurer: React.FC = () => {
           : 'space-y-5'
       }`}
     >
-      {/* Header Banner */}
+      {/* Compact Header */}
       {!isFullscreen && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-600/20">
-              <Compass size={26} />
+        <div className="bg-white dark:bg-slate-900 rounded-2xl px-4 py-3 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <Compass size={20} />
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-800 dark:text-slate-100">
-                  目視半径測定機（実寸Rゲージ）
-                </h2>
-                <span
-                  className={`px-2.5 py-0.5 text-xs font-bold rounded-md border tabular-nums ${
-                    isCalibrated
-                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                      : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
-                  }`}
-                >
-                  {isCalibrated ? `実寸補正済 (${pxPerCm.toFixed(1)} px/cm)` : '未補正 (標準CSS比率)'}
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                画面上に正確な<strong className="text-slate-700 dark:text-slate-200">実寸1cmグリッド</strong>と基準弧（10cm・75cmなど）を表示。目視でだいたいのカーブを絞り込み、手動の数値微調整でぴったりの半径(R)を特定できます。
-              </p>
-            </div>
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-800 dark:text-slate-100 truncate">
+              目視半径測定機
+            </h2>
           </div>
 
-          <div className="flex items-center gap-2 self-stretch sm:self-auto shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
+              type="button"
               onClick={() => setIsCalibOpen(!isCalibOpen)}
-              className={`flex-1 sm:flex-initial min-h-[44px] px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer border tabular-nums ${
                 isCalibOpen
                   ? 'bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-800 dark:border-slate-100'
-                  : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+                  : isCalibrated
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
               }`}
             >
-              <Ruler size={17} />
-              <span>1cm実寸補正</span>
+              <Ruler size={15} />
+              <span>{isCalibrated ? `補正済 (${pxPerCm.toFixed(0)}px)` : '1cm補正'}</span>
             </button>
 
             <button
+              type="button"
               onClick={toggleFullscreen}
-              className="min-h-[44px] px-3.5 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer"
-              title="画面いっぱいに広げて測定する"
+              className="min-h-[38px] px-2.5 py-1.5 rounded-xl font-bold text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
+              title="全画面表示"
             >
-              <Maximize2 size={16} />
-              <span className="hidden sm:inline">全画面測定</span>
+              <Maximize2 size={15} />
+              <span className="hidden sm:inline">全画面</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Calibration Drawer / Panel */}
+      {/* Compact Calibration Drawer */}
       {isCalibOpen && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-6 border-2 border-emerald-500/60 dark:border-emerald-500/50 shadow-lg space-y-5 animate-fade-in">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div>
-              <h3 className="text-base sm:text-lg font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                <Ruler size={20} className="text-emerald-600 dark:text-emerald-400" />
-                画面の「実寸 1cm」を正確に合わせる
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                PCモニターやスマホによって1cmあたりのピクセル数が異なります。一度合わせると次回以降も自動保存されます。
-              </p>
-            </div>
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-emerald-500/50 shadow-md space-y-3.5 animate-fade-in">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+              <Ruler size={16} className="text-emerald-600 dark:text-emerald-400" />
+              実寸 1cm 補正
+            </h3>
             <button
+              type="button"
               onClick={() => setIsCalibOpen(false)}
-              className="self-end sm:self-auto px-4 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 py-1.5 min-h-[34px] rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
             >
-              補正を完了して閉じる
+              完了
             </button>
           </div>
 
-          {/* Method Tabs */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-4 gap-1.5">
             {[
-              { id: 'screen', label: '画面インチから自動計算', icon: <Monitor size={15} /> },
-              { id: 'ruler', label: '本物の定規を当てる', icon: <Ruler size={15} /> },
-              { id: 'card', label: 'カードで合わせる', icon: <CreditCard size={15} /> },
-              { id: 'coin', label: '硬貨(100円等)で合わせる', icon: <Smartphone size={15} /> },
+              { id: 'screen', label: '画面インチ', icon: <Monitor size={14} /> },
+              { id: 'ruler', label: '定規', icon: <Ruler size={14} /> },
+              { id: 'card', label: 'カード', icon: <CreditCard size={14} /> },
+              { id: 'coin', label: '硬貨', icon: <Smartphone size={14} /> },
             ].map(tab => (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setCalibMethod(tab.id as CalibrationMethod)}
-                className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
+                className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 border transition-all cursor-pointer ${
                   calibMethod === tab.id
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                 }`}
               >
                 {tab.icon}
@@ -841,26 +825,26 @@ const RadiusMeasurer: React.FC = () => {
       <div className={`grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 ${isFullscreen ? 'flex-1 min-h-0' : ''}`}>
         {/* Measurement Viewport (Left/Main 8 cols on PC) */}
         <div className="lg:col-span-8 flex flex-col gap-3 min-w-0">
-          {/* Quick Canvas Toolbar */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-2.5 sm:p-3 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shadow-sm">
-            {/* Edge Orientation Selector */}
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl overflow-x-auto max-w-full no-scrollbar">
+          {/* Minimal Canvas Toolbar */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-2 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shadow-sm">
+            <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl overflow-x-auto no-scrollbar">
               {[
-                { id: 'top', label: '上端合わせ' },
-                { id: 'bottom', label: '下端合わせ' },
-                { id: 'left', label: '左端合わせ' },
-                { id: 'right', label: '右端合わせ' },
-                { id: 'center', label: '同心円' },
+                { id: 'top', label: '上' },
+                { id: 'bottom', label: '下' },
+                { id: 'left', label: '左' },
+                { id: 'right', label: '右' },
+                { id: 'center', label: '中央' },
               ].map(edge => (
                 <button
                   key={edge.id}
+                  type="button"
                   onClick={() => {
                     setAnchorEdge(edge.id as AnchorEdge);
                     setPanOffset({ x: 0, y: 0 });
                   }}
-                  className={`min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                     anchorEdge === edge.id
-                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-sm'
+                      ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
@@ -869,39 +853,39 @@ const RadiusMeasurer: React.FC = () => {
               ))}
             </div>
 
-            {/* Grid, Offset Reset, Fullscreen */}
-            <div className="flex items-center gap-1.5 ml-auto">
+            <div className="flex items-center gap-1 shrink-0">
               <button
+                type="button"
                 onClick={() => setShowGrid(!showGrid)}
-                className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                   showGrid
                     ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
                     : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
                 }`}
-                title="実寸1cm方眼グリッドの表示切替"
               >
-                {showGrid ? <Eye size={14} /> : <EyeOff size={14} />}
-                <span>1cm方眼</span>
+                {showGrid ? <Eye size={13} /> : <EyeOff size={13} />}
+                <span>方眼</span>
               </button>
 
               {(panOffset.x !== 0 || panOffset.y !== 0) && (
                 <button
+                  type="button"
                   onClick={() => setPanOffset({ x: 0, y: 0 })}
-                  className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                  title="基準点の位置をリセット"
+                  className="min-h-[34px] px-2 py-1 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1 cursor-pointer"
+                  title="位置リセット"
                 >
                   <RotateCcw size={13} />
-                  <span>位置リセット</span>
                 </button>
               )}
 
               {isFullscreen && (
                 <button
+                  type="button"
                   onClick={toggleFullscreen}
-                  className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
-                  <Minimize2 size={14} />
-                  <span>全画面終了</span>
+                  <Minimize2 size={13} />
+                  <span>終了</span>
                 </button>
               )}
             </div>
@@ -1224,202 +1208,87 @@ const RadiusMeasurer: React.FC = () => {
               </g>
             </svg>
 
-            {/* Bottom-Left Physical 1cm Verification Badge (True 1cm x 1cm box + scale bar) */}
-            <div className="absolute bottom-3 left-7 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 shadow-sm pointer-events-none flex items-center gap-3">
-              <div className="flex flex-col items-center">
-                <div
-                  className="border-2 border-emerald-600 dark:border-emerald-400 bg-emerald-500/15 flex items-center justify-center text-[9px] font-mono font-bold text-emerald-800 dark:text-emerald-200 tabular-nums"
-                  style={{
-                    width: `${pxPerCm}px`,
-                    height: `${pxPerCm}px`,
-                  }}
-                >
-                  1cm
-                </div>
-              </div>
-              <div className="text-[11px] leading-tight">
-                <div className="font-bold text-slate-800 dark:text-slate-100">実寸 1cm 確認枠</div>
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  ズレがある場合は「1cm実寸補正」へ
-                </div>
-              </div>
-            </div>
-
-            {/* Top-Right Active Radius Live Readout Overlay */}
-            <div className="absolute top-8 right-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm border border-emerald-300 dark:border-emerald-800 rounded-xl px-3.5 py-2 shadow-md pointer-events-none text-right">
-              <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
-                現在の測定半径 (R)
-              </div>
-              <div className="text-xl sm:text-2xl font-black font-mono tabular-nums text-slate-900 dark:text-white leading-tight">
-                {radiusCm.toFixed(2)} <span className="text-xs font-bold text-slate-500">cm</span>
+            {/* Clean Active Radius Readout */}
+            <div className="absolute top-7 right-2.5 bg-white/92 dark:bg-slate-900/92 backdrop-blur-sm border border-emerald-300/80 dark:border-emerald-800 rounded-xl px-3 py-1.5 shadow-sm pointer-events-none text-right">
+              <div className="text-lg sm:text-xl font-black font-mono tabular-nums text-slate-900 dark:text-white leading-tight">
+                R {radiusCm.toFixed(2)} <span className="text-xs font-bold text-slate-500">cm</span>
               </div>
               <div className="text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                {metrics.radiusMm.toFixed(1)} mm ({Math.round(metrics.radiusMm)}R)
+                {metrics.radiusMm.toFixed(1)} mm
               </div>
-            </div>
-
-            {/* Subtle Drag Hint */}
-            <div className="hidden sm:flex absolute bottom-3 right-3 items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500 bg-white/80 dark:bg-slate-900/80 px-2.5 py-1 rounded-lg pointer-events-none">
-              <Move size={11} />
-              <span>ドラッグで基準点を移動・比較弧クリックで選択</span>
-            </div>
-          </div>
-
-          {/* Step 1 Quick Preset Bar: One-tap jump to 10cm, 75cm, etc. */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                <span className="w-5 h-5 rounded-md bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-[11px] font-black">
-                  1
-                </span>
-                目視でだいたいの弧を絞り込む（タップでその半径にセット）
-              </span>
-
-              {/* Preset Group Switcher */}
-              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-bold">
-                {[
-                  { id: 'small', label: '小物 (0.5〜15cm)' },
-                  { id: 'standard', label: '標準 (2〜150cm)' },
-                  { id: 'large', label: '大型 (25〜300cm)' },
-                ].map(g => (
-                  <button
-                    key={g.id}
-                    onClick={() => setPresetGroup(g.id as PresetGroup)}
-                    className={`px-2 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap ${
-                      presetGroup === g.id
-                        ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-700'
-                    }`}
-                  >
-                    {g.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-1.5">
-              {PRESET_RADII[presetGroup].map(r => {
-                const isSelected = Math.abs(radiusCm - r) < 0.01;
-                return (
-                  <button
-                    key={r}
-                    onClick={() => updateRadius(r)}
-                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-mono font-bold tabular-nums border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                        : r === 10 || r === 75
-                        ? 'bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50'
-                        : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {r}cm
-                  </button>
-                );
-              })}
             </div>
           </div>
         </div>
 
-        {/* Step 2 Manual Fine-Tuning Panel (Right 4 cols on PC) */}
-        <div className="lg:col-span-4 flex flex-col gap-4 min-w-0">
-          {/* Manual Precision Controls Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                <span className="w-5 h-5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-[11px] font-black">
-                  2
-                </span>
-                手動で数値を微調整して合わせる
-              </h3>
-              <Sliders size={16} className="text-emerald-600 dark:text-emerald-400" />
-            </div>
-
-            {/* Direct Number Input */}
-            <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700/80">
-              <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1.5">
-                半径 R を直接数値入力 (0.1 〜 500 cm)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  step="0.1"
-                  min="0.1"
-                  max="500"
-                  value={radiusInput}
-                  onChange={e => handleRadiusInputChange(e.target.value)}
-                  onBlur={handleRadiusInputBlur}
-                  className="flex-1 min-h-[48px] bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 focus:border-emerald-500 dark:focus:border-emerald-400 rounded-xl px-3 text-2xl font-black font-mono tabular-nums text-center text-slate-900 dark:text-white outline-none transition-colors"
-                />
-                <span className="text-base font-extrabold text-slate-600 dark:text-slate-300 pr-1">
-                  cm
-                </span>
+        {/* Single Unified Control Card */}
+        <div className="lg:col-span-4 flex flex-col gap-3 min-w-0">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+            {/* Direct Input */}
+            <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/60 p-2 rounded-xl border border-slate-200 dark:border-slate-700/80">
+              <span className="text-xs font-black text-emerald-700 dark:text-emerald-400 pl-1.5">R</span>
+              <input
+                type="number"
+                step="0.1"
+                min="0.1"
+                max="500"
+                value={radiusInput}
+                onChange={e => handleRadiusInputChange(e.target.value)}
+                onBlur={handleRadiusInputBlur}
+                className="flex-1 min-h-[42px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 rounded-lg px-2 text-2xl font-black font-mono tabular-nums text-center text-slate-900 dark:text-white outline-none"
+              />
+              <div className="text-right pr-1.5 leading-tight shrink-0">
+                <div className="text-xs font-extrabold text-slate-600 dark:text-slate-300">cm</div>
+                <div className="text-[10px] font-mono tabular-nums text-slate-400">{Math.round(metrics.radiusMm)}R</div>
               </div>
             </div>
 
-            {/* Step Adjustment Buttons (Coarse & Fine) */}
-            <div className="space-y-2">
-              <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                ステップ微調整ボタン
-              </div>
-              <div className="grid grid-cols-4 gap-1.5">
+            {/* Single 4-Button Fine Step Row */}
+            <div className="grid grid-cols-4 gap-1.5">
+              {[
+                { delta: -1, label: '-1' },
+                { delta: -0.1, label: '-0.1' },
+                { delta: 0.1, label: '+0.1' },
+                { delta: 1, label: '+1' },
+              ].map(btn => (
+                <button
+                  key={btn.label}
+                  type="button"
+                  onClick={() => updateRadius(radiusCm + btn.delta)}
+                  className={`min-h-[40px] rounded-xl text-xs font-mono font-bold tabular-nums border transition-colors cursor-pointer ${
+                    btn.delta < 0
+                      ? 'bg-slate-50 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                      : 'bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/80'
+                  }`}
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Synced Scale Tabs + Slider + Presets */}
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-bold">
                 {[
-                  { delta: -5, label: '-5' },
-                  { delta: -1, label: '-1' },
-                  { delta: -0.1, label: '-0.1' },
-                  { delta: -0.05, label: '-0.05' },
-                ].map(btn => (
+                  { sc: 'small' as SliderScale, pg: 'small' as PresetGroup, label: '〜20cm' },
+                  { sc: 'medium' as SliderScale, pg: 'standard' as PresetGroup, label: '〜100cm' },
+                  { sc: 'large' as SliderScale, pg: 'large' as PresetGroup, label: '〜300cm' },
+                ].map(item => (
                   <button
-                    key={btn.label}
-                    onClick={() => updateRadius(radiusCm + btn.delta)}
-                    className="min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-700 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-300 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer"
+                    key={item.sc}
+                    type="button"
+                    onClick={() => {
+                      setSliderScale(item.sc);
+                      setPresetGroup(item.pg);
+                    }}
+                    className={`py-1.5 rounded-md cursor-pointer transition-all tabular-nums ${
+                      sliderScale === item.sc
+                        ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
                   >
-                    {btn.label}
+                    {item.label}
                   </button>
                 ))}
-              </div>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[
-                  { delta: 0.05, label: '+0.05' },
-                  { delta: 0.1, label: '+0.1' },
-                  { delta: 1, label: '+1' },
-                  { delta: 5, label: '+5' },
-                ].map(btn => (
-                  <button
-                    key={btn.label}
-                    onClick={() => updateRadius(radiusCm + btn.delta)}
-                    className="min-h-[44px] rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80 text-xs font-mono font-bold tabular-nums transition-colors cursor-pointer"
-                  >
-                    {btn.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Range-Adaptive Smooth Slider */}
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                  スライダー範囲切替
-                </span>
-                <div className="flex bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[10px] font-bold">
-                  {[
-                    { id: 'small', label: '〜20cm' },
-                    { id: 'medium', label: '〜100cm' },
-                    { id: 'large', label: '〜300cm' },
-                  ].map(sc => (
-                    <button
-                      key={sc.id}
-                      onClick={() => setSliderScale(sc.id as SliderScale)}
-                      className={`px-2 py-1 rounded-md cursor-pointer transition-all tabular-nums ${
-                        sliderScale === sc.id
-                          ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs'
-                          : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      {sc.label}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               <input
@@ -1431,149 +1300,168 @@ const RadiusMeasurer: React.FC = () => {
                 onChange={e => updateRadius(parseFloat(e.target.value))}
                 className="w-full accent-emerald-600 cursor-pointer h-2.5"
               />
-              <div className="flex justify-between text-[10px] font-mono tabular-nums text-slate-400">
-                <span>{sliderConfig.min}cm</span>
-                <span>{sliderConfig.label}</span>
-                <span>{sliderConfig.max}cm</span>
-              </div>
-            </div>
 
-            {/* Display Options for Easier Visual Matching */}
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1.5">
-                  比較ガイド弧（点線）の表示モード
-                </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[
-                    { id: 'all', label: 'すべて表示' },
-                    { id: 'nearby', label: '前後のみ' },
-                    { id: 'none', label: '測定弧のみ' },
-                  ].map(m => (
+              <div className="flex flex-wrap gap-1.5">
+                {PRESET_RADII[presetGroup].map(r => {
+                  const isSelected = Math.abs(radiusCm - r) < 0.01;
+                  return (
                     <button
-                      key={m.id}
-                      onClick={() => setRefDisplayMode(m.id as RefDisplayMode)}
-                      className={`min-h-[38px] px-2 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                        refDisplayMode === m.id
-                          ? 'bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-800 dark:border-slate-100'
-                          : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">線の太さ:</span>
-                  {[1, 2, 3].map(w => (
-                    <button
-                      key={w}
-                      onClick={() => setStrokeWidth(w)}
-                      className={`w-8 h-8 rounded-lg text-xs font-mono font-bold border cursor-pointer ${
-                        strokeWidth === w
+                      key={r}
+                      type="button"
+                      onClick={() => updateRadius(r)}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-mono font-bold tabular-nums border transition-all cursor-pointer ${
+                        isSelected
                           ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                       }`}
                     >
-                      {w}
+                      {r}
                     </button>
-                  ))}
-                </div>
-
-                <button
-                  onClick={() => setFillTargetArea(!fillTargetArea)}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
-                    fillTargetArea
-                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                      : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
-                  }`}
-                >
-                  内側塗り {fillTargetArea ? 'ON' : 'OFF'}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Geometric Details & Quick Memo Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-            <h4 className="text-xs font-extrabold text-slate-700 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
-              <Info size={14} className="text-emerald-600 dark:text-emerald-400" />
-              詳細データ・記録メモ
-            </h4>
-
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div className="bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800">
-                <span className="text-[10px] text-slate-400 block font-bold">直径 (2R)</span>
-                <span className="font-mono font-black text-sm text-slate-800 dark:text-slate-100 tabular-nums">
-                  {metrics.diameterCm.toFixed(2)} cm
-                </span>
-              </div>
-              <div className="bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800">
-                <span className="text-[10px] text-slate-400 block font-bold">
-                  幅{metrics.chordCm.toFixed(1)}cmでの膨らみ(矢高)
-                </span>
-                <span className="font-mono font-black text-sm text-slate-800 dark:text-slate-100 tabular-nums">
-                  {metrics.sagittaMm.toFixed(2)} mm
-                </span>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Pin / Save Memo */}
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={memoNote}
-                onChange={e => setMemoNote(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') handleSaveMeasurement();
-                }}
-                placeholder="対象物メモ (例: マグカップ、机の角)"
-                className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
-              />
+            {/* Collapsible Details & History Section */}
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
               <button
-                onClick={handleSaveMeasurement}
-                className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                  justSaved
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-800 dark:bg-emerald-600 text-white hover:opacity-90'
-                }`}
+                type="button"
+                onClick={() => setShowDetails(v => !v)}
+                className="w-full min-h-[36px] flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
-                {justSaved ? <Check size={14} /> : <Bookmark size={14} />}
-                <span>{justSaved ? '記録済' : '記録'}</span>
+                <span>詳細・履歴 {savedList.length > 0 ? `(${savedList.length})` : ''}</span>
+                {showDetails ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
               </button>
-            </div>
 
-            {savedList.length > 0 && (
-              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                {savedList.map(item => (
-                  <div
-                    key={item.id}
-                    onClick={() => updateRadius(item.radiusCm)}
-                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 border border-slate-200/70 dark:border-slate-700/70 cursor-pointer transition-colors text-xs"
-                  >
-                    <div className="min-w-0 flex-1 truncate">
-                      <span className="font-mono font-black text-emerald-700 dark:text-emerald-400 tabular-nums mr-2">
-                        R={item.radiusCm}cm
-                      </span>
-                      <span className="text-slate-600 dark:text-slate-300 truncate">{item.note}</span>
+              {showDetails && (
+                <div className="mt-3 space-y-3">
+                  {/* Comparison Arc Mode */}
+                  <div className="grid grid-cols-3 gap-1">
+                    {[
+                      { id: 'all', label: 'すべて' },
+                      { id: 'nearby', label: '前後のみ' },
+                      { id: 'none', label: 'なし' },
+                    ].map(m => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setRefDisplayMode(m.id as RefDisplayMode)}
+                        className={`min-h-[34px] px-2 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                          refDisplayMode === m.id
+                            ? 'bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-800 dark:border-slate-100'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Stroke Width & Fill */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      <span className="text-[11px] font-bold text-slate-500 mr-1">線幅</span>
+                      {[1, 2, 3].map(w => (
+                        <button
+                          key={w}
+                          type="button"
+                          onClick={() => setStrokeWidth(w)}
+                          className={`w-8 h-8 rounded-lg text-xs font-mono font-bold border cursor-pointer ${
+                            strokeWidth === w
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {w}
+                        </button>
+                      ))}
                     </div>
+
                     <button
-                      onClick={e => {
-                        e.stopPropagation();
-                        handleDeleteSaved(item.id);
-                      }}
-                      className="p-1 text-slate-400 hover:text-red-500 ml-1 shrink-0 cursor-pointer"
-                      title="削除"
+                      type="button"
+                      onClick={() => setFillTargetArea(!fillTargetArea)}
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
+                        fillTargetArea
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                          : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                      }`}
                     >
-                      <Trash2 size={13} />
+                      塗り {fillTargetArea ? 'ON' : 'OFF'}
                     </button>
                   </div>
-                ))}
-              </div>
-            )}
+
+                  {/* Metrics */}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg">
+                      <span className="text-[10px] text-slate-400 block">直径</span>
+                      <span className="font-mono font-black text-slate-800 dark:text-slate-100 tabular-nums">
+                        {metrics.diameterCm.toFixed(2)} cm
+                      </span>
+                    </div>
+                    <div className="bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg">
+                      <span className="text-[10px] text-slate-400 block">矢高 ({metrics.chordCm.toFixed(1)}cm)</span>
+                      <span className="font-mono font-black text-slate-800 dark:text-slate-100 tabular-nums">
+                        {metrics.sagittaMm.toFixed(2)} mm
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Save Memo */}
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={memoNote}
+                      onChange={e => setMemoNote(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') handleSaveMeasurement();
+                      }}
+                      placeholder="メモ (例: マグカップ)"
+                      className="flex-1 min-h-[38px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveMeasurement}
+                      className={`min-h-[38px] px-3 rounded-lg text-xs font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                        justSaved ? 'bg-emerald-600 text-white' : 'bg-slate-800 dark:bg-emerald-600 text-white'
+                      }`}
+                    >
+                      {justSaved ? <Check size={13} /> : <Bookmark size={13} />}
+                      <span>{justSaved ? '済' : '記録'}</span>
+                    </button>
+                  </div>
+
+                  {savedList.length > 0 && (
+                    <div className="space-y-1 max-h-36 overflow-y-auto pr-0.5">
+                      {savedList.map(item => (
+                        <div
+                          key={item.id}
+                          onClick={() => updateRadius(item.radiusCm)}
+                          className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 border border-slate-200/70 dark:border-slate-700/70 cursor-pointer text-xs"
+                        >
+                          <div className="min-w-0 flex-1 truncate">
+                            <span className="font-mono font-black text-emerald-700 dark:text-emerald-400 tabular-nums mr-1.5">
+                              R{item.radiusCm}
+                            </span>
+                            <span className="text-slate-600 dark:text-slate-300 truncate">{item.note}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              handleDeleteSaved(item.id);
+                            }}
+                            className="p-1 text-slate-400 hover:text-red-500 shrink-0 cursor-pointer"
+                            title="削除"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

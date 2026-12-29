@@ -1,4 +1,5 @@
 import {
+  VexFlow,
   Renderer,
   Stave,
   StaveNote,
@@ -275,8 +276,8 @@ export function buildEngravedMeasures(
       bassSlots.filter((s) => !s.isRest).length,
       2
     );
-    // Breathable modern horizontal measure spacing
-    const width = Math.round(Math.max(210, Math.min(540, 88 + maxDensity * 34)));
+    // Breathable modern horizontal measure spacing (auto-expanded later if VexFlow needs more room)
+    const width = Math.round(Math.max(220, Math.min(620, 96 + maxDensity * 38)));
 
     measures.push({
       bar: barStarts[i].bar,
@@ -297,26 +298,44 @@ export function buildEngravedMeasures(
 }
 
 /**
- * Computes crisp Grand Staff vertical coordinates matching both pinned left clef
- * header canvas and scrolling measure canvases identically.
+ * Computes crisp, mobile-legible Grand Staff vertical coordinates matching both
+ * pinned left clef header canvas and scrolling measure canvases identically.
  */
 export function computeGrandStaffGeometry(height: number) {
-  const safeH = Math.max(130, height);
-  const trebleY = Math.round(safeH * 0.14);
-  const spacing = Math.max(5.5, Math.min(9.5, (safeH * 0.72) / 14.5));
+  const safeH = Math.max(175, height);
+  const spacing = Math.max(7.0, Math.min(10.5, safeH * 0.043));
   const staffHeight = spacing * 4;
-  const bassY = Math.round(trebleY + staffHeight + spacing * 5.2);
+  const gap = spacing * 4.35;
+  const totalH = staffHeight * 2 + gap;
+  const trebleY = Math.max(22, Math.round((safeH - totalH) * 0.44));
+  const bassY = Math.round(trebleY + staffHeight + gap);
   return { trebleY, bassY, spacing, staffHeight };
 }
 
-export async function ensureScoreFontsReady(): Promise<void> {
-  if (typeof document !== 'undefined' && 'fonts' in document) {
-    try {
-      await document.fonts.ready;
-    } catch {
-      // ignore
-    }
+let fontsReadyPromise: Promise<void> | null = null;
+
+export function ensureScoreFontsReady(): Promise<void> {
+  if (!fontsReadyPromise) {
+    fontsReadyPromise = (async () => {
+      try {
+        await VexFlow.loadFonts('Bravura', 'Academico');
+      } catch {
+        // Fallback when bundled font loader is already registered
+      }
+      if (typeof document !== 'undefined' && 'fonts' in document) {
+        try {
+          await Promise.all([
+            document.fonts.load('24px Bravura'),
+            document.fonts.load('600 12px Academico'),
+          ]);
+          await document.fonts.ready;
+        } catch {
+          // ignore
+        }
+      }
+    })();
   }
+  return fontsReadyPromise;
 }
 
 /**
@@ -355,17 +374,17 @@ export function renderPinnedScoreHeader(
     leftBar: false,
     rightBar: false,
     fillStyle: '#0f172a',
-    strokeStyle: '#94a3b8',
+    strokeStyle: '#64748b',
   };
 
   const trebleStave = new Stave(staveX, trebleY, staveW, staveConfig);
   trebleStave.addClef('treble').addTimeSignature(timeSig);
-  trebleStave.setStyle({ strokeStyle: '#94a3b8', fillStyle: '#0f172a', lineWidth: 1 });
+  trebleStave.setStyle({ strokeStyle: '#64748b', fillStyle: '#0f172a', lineWidth: 1 });
   trebleStave.setContext(vfCtx).draw();
 
   const bassStave = new Stave(staveX, bassY, staveW, staveConfig);
   bassStave.addClef('bass').addTimeSignature(timeSig);
-  bassStave.setStyle({ strokeStyle: '#94a3b8', fillStyle: '#0f172a', lineWidth: 1 });
+  bassStave.setStyle({ strokeStyle: '#64748b', fillStyle: '#0f172a', lineWidth: 1 });
   bassStave.setContext(vfCtx).draw();
 
   // Authentic Bravura curly grand brace + crisp left barline
@@ -375,7 +394,7 @@ export function renderPinnedScoreHeader(
   brace.setType(StaveConnector.type.BRACE);
   brace.setContext(vfCtx).draw();
 
-  vfCtx.setStrokeStyle('#64748b');
+  vfCtx.setStrokeStyle('#475569');
   const leftLine = new StaveConnector(trebleStave, bassStave);
   leftLine.setType(StaveConnector.type.SINGLE_LEFT);
   leftLine.setContext(vfCtx).draw();
@@ -408,6 +427,13 @@ function buildVoiceForSlots(
         clef,
       });
       restNote.setStyle({ fillStyle: '#64748b', strokeStyle: '#64748b' });
+      if (pick.dots > 0) {
+        try {
+          Dot.buildAndAttach([restNote], { all: true });
+        } catch {
+          // ignore
+        }
+      }
       notes.push(restNote);
       slotByNote.set(restNote, slot);
       continue;
@@ -423,7 +449,11 @@ function buildVoiceForSlots(
     staveNote.setStyle({ fillStyle: '#0f172a', strokeStyle: '#0f172a' });
 
     if (pick.dots > 0) {
-      Dot.buildAndAttach([staveNote], { all: true });
+      try {
+        Dot.buildAndAttach([staveNote], { all: true });
+      } catch {
+        // ignore
+      }
     }
 
     mapped.forEach((m, idx) => {
@@ -471,87 +501,110 @@ export function renderMeasureBitmap(
 
   const { trebleY, bassY, spacing } = computeGrandStaffGeometry(height);
 
+  const trebleBuilt = buildVoiceForSlots(meta.trebleSlots, 'treble', meta.numBeats, meta.beatValue);
+  const bassBuilt = buildVoiceForSlots(meta.bassSlots, 'bass', meta.numBeats, meta.beatValue);
+
+  // Measure actual minimum required width so dense chords/accidentals NEVER clip or overflow
+  let renderWidth = meta.width;
+  try {
+    const preFmt = new Formatter()
+      .joinVoices([trebleBuilt.voice])
+      .joinVoices([bassBuilt.voice]);
+    const minNeeded = preFmt.preCalculateMinTotalWidth([trebleBuilt.voice, bassBuilt.voice]);
+    if (Number.isFinite(minNeeded) && minNeeded + 36 > renderWidth) {
+      renderWidth = Math.min(920, Math.ceil(minNeeded + 36));
+    }
+  } catch {
+    // Keep estimated meta.width
+  }
+
   const renderer = new Renderer(canvas, Renderer.Backends.CANVAS);
   const vfCtx = renderer.getContext();
   // VexFlow 5 CanvasContext.resize(w, h, dpr) sets backing resolution AND applies scale(dpr, dpr) internally.
   (vfCtx as unknown as { resize: (w: number, h: number, dpr?: number) => void }).resize(
-    meta.width,
+    renderWidth,
     height,
     dpr
   );
 
   // Pure bright modern sheet background
   vfCtx.setFillStyle('#ffffff');
-  vfCtx.fillRect(0, 0, meta.width, height);
+  vfCtx.fillRect(0, 0, renderWidth, height);
 
   const staveConfig = {
     spacingBetweenLinesPx: spacing,
     leftBar: false,
     rightBar: true,
     fillStyle: '#0f172a',
-    strokeStyle: '#94a3b8',
+    strokeStyle: '#64748b',
   };
 
-  const trebleStave = new Stave(0, trebleY, meta.width, staveConfig);
-  trebleStave.setStyle({ strokeStyle: '#94a3b8', fillStyle: '#0f172a', lineWidth: 1 });
+  const trebleStave = new Stave(0, trebleY, renderWidth, staveConfig);
+  trebleStave.setStyle({ strokeStyle: '#64748b', fillStyle: '#0f172a', lineWidth: 1 });
   trebleStave.setContext(vfCtx).draw();
 
-  const bassStave = new Stave(0, bassY, meta.width, staveConfig);
-  bassStave.setStyle({ strokeStyle: '#94a3b8', fillStyle: '#0f172a', lineWidth: 1 });
+  const bassStave = new Stave(0, bassY, renderWidth, staveConfig);
+  bassStave.setStyle({ strokeStyle: '#64748b', fillStyle: '#0f172a', lineWidth: 1 });
   bassStave.setContext(vfCtx).draw();
 
   // Crisp right connecting barline across grand staff
-  vfCtx.setStrokeStyle('#64748b');
+  vfCtx.setStrokeStyle('#475569');
   const rightConn = new StaveConnector(trebleStave, bassStave);
   rightConn.setType(StaveConnector.type.SINGLE_RIGHT);
   rightConn.setContext(vfCtx).draw();
 
-  // Subtle modern measure number (uses current DPR transform from vfCtx.resize)
+  // Crisp measure number
   ctx2d.save();
-  ctx2d.fillStyle = '#64748b';
-  ctx2d.font = '600 10px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  ctx2d.fillStyle = '#475569';
+  ctx2d.font = '700 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
   ctx2d.textBaseline = 'bottom';
   ctx2d.fillText(String(meta.bar), 6, trebleY - 5);
   ctx2d.restore();
 
-  const trebleBuilt = buildVoiceForSlots(meta.trebleSlots, 'treble', meta.numBeats, meta.beatValue);
-  const bassBuilt = buildVoiceForSlots(meta.bassSlots, 'bass', meta.numBeats, meta.beatValue);
+  const formatWidth = Math.max(96, renderWidth - 30);
 
-  // Automatic smart beaming (classic modern engraving!)
-  const trebleBeams = (() => {
-    try {
-      return Beam.generateBeams(trebleBuilt.notes, { beamRests: false });
-    } catch {
-      return [];
-    }
-  })();
-  const bassBeams = (() => {
-    try {
-      return Beam.generateBeams(bassBuilt.notes, { beamRests: false });
-    } catch {
-      return [];
-    }
-  })();
+  // Attach staves explicitly so TickContext / coordinates are always initialized
+  trebleBuilt.voice.setStave(trebleStave);
+  bassBuilt.voice.setStave(bassStave);
 
-  const formatWidth = Math.max(80, meta.width - 28);
+  let trebleBeams: Beam[] = [];
+  let bassBeams: Beam[] = [];
+
   try {
     new Formatter()
       .joinVoices([trebleBuilt.voice])
       .joinVoices([bassBuilt.voice])
-      .format([trebleBuilt.voice, bassBuilt.voice], formatWidth);
+      .format([trebleBuilt.voice, bassBuilt.voice], formatWidth, { alignRests: true });
+
+    try {
+      trebleBeams = Beam.generateBeams(trebleBuilt.notes, { beamRests: false });
+    } catch {
+      trebleBeams = [];
+    }
+    try {
+      bassBeams = Beam.generateBeams(bassBuilt.notes, { beamRests: false });
+    } catch {
+      bassBeams = [];
+    }
 
     trebleBuilt.voice.draw(vfCtx, trebleStave);
     bassBuilt.voice.draw(vfCtx, bassStave);
-    trebleBeams.forEach((b) => b.setContext(vfCtx).draw());
-    bassBeams.forEach((b) => b.setContext(vfCtx).draw());
+    trebleBeams.forEach((b) => {
+      try { b.setContext(vfCtx).draw(); } catch { /* ignore */ }
+    });
+    bassBeams.forEach((b) => {
+      try { b.setContext(vfCtx).draw(); } catch { /* ignore */ }
+    });
   } catch {
-    // Graceful fallback if unusual time-sig measure fails strict join
+    // Rock-solid per-voice formatting fallback so a measure NEVER renders blank white!
     try {
+      new Formatter().joinVoices([trebleBuilt.voice]).format([trebleBuilt.voice], formatWidth);
       trebleBuilt.voice.draw(vfCtx, trebleStave);
     } catch {
       // ignore
     }
     try {
+      new Formatter().joinVoices([bassBuilt.voice]).format([bassBuilt.voice], formatWidth);
       bassBuilt.voice.draw(vfCtx, bassStave);
     } catch {
       // ignore
@@ -560,7 +613,7 @@ export function renderMeasureBitmap(
 
   // Record exact rendered notehead coordinates for glowing active-note playback cursor
   const hits: MeasureHitNote[] = [];
-  const headCenterOffset = Math.max(4, spacing * 0.62);
+  const headCenterOffset = Math.max(4.5, spacing * 0.62);
   const collectHits = (
     built: ReturnType<typeof buildVoiceForSlots>,
     staff: 'treble' | 'bass'
@@ -595,12 +648,12 @@ export function renderMeasureBitmap(
   collectHits(bassBuilt, 'bass');
 
   let contentStartX = 16;
-  let contentEndX = meta.width - 14;
+  const contentEndX = renderWidth - 14;
   if (hits.length > 0) {
     const firstTreble = trebleBuilt.notes[0];
     if (firstTreble) {
       try {
-        contentStartX = Math.max(10, Math.min(36, firstTreble.getAbsoluteX() + headCenterOffset - 4));
+        contentStartX = Math.max(10, Math.min(38, firstTreble.getAbsoluteX() + headCenterOffset - 4));
       } catch {
         // keep default
       }
@@ -609,7 +662,7 @@ export function renderMeasureBitmap(
 
   return {
     canvas,
-    width: meta.width,
+    width: renderWidth,
     height,
     contentStartX,
     contentEndX,

@@ -23,6 +23,8 @@ import {
   HardDrive,
   CheckCircle2,
   Loader2,
+  Settings2,
+  X,
 } from 'lucide-react';
 import {
   ParsedPianoMidi,
@@ -38,12 +40,14 @@ import {
   PianoVoicing,
   getPianoCacheStats,
   PianoCacheStats,
+  renderMidiToWavBlobUrl,
 } from '../../utils/pianoAudioEngine';
 import { downloadMidiFile } from '../../utils/midiFileEncoder';
 import {
   startBackgroundInterval,
   BackgroundTimerHandle,
-  BackgroundMediaKeepAlive,
+  getSilentWavDataUrl,
+  setAudioSessionPlayback,
 } from '../../utils/backgroundTimer';
 import MidiFullscreenStage from './MidiFullscreenStage';
 
@@ -151,6 +155,9 @@ const MidiPianoPlayer: React.FC = () => {
   // Playback State
   const [isPlaying, setIsPlaying] = useState(false);
   const [isZenMode, setIsZenMode] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [isPreparingBgAudio, setIsPreparingBgAudio] = useState(false);
+  const [bgAudioReady, setBgAudioReady] = useState(false);
   const [uiTimeSec, setUiTimeSec] = useState(0);
   const [hoveredKeyLabel, setHoveredKeyLabel] = useState<string>('C4');
 
@@ -158,16 +165,24 @@ const MidiPianoPlayer: React.FC = () => {
   const manualActiveKeysRef = useRef<Set<number>>(new Set());
   const pointerPressedMidiRef = useRef<number | null>(null);
 
-  // Audio Engine + Lookahead Scheduler Refs
+  // Audio Engine + Native <audio> Offline Bounce + Lookahead Scheduler Refs
   const engineRef = useRef<ConcertGrandPianoEngine | null>(null);
+  const bgAudioRef = useRef<HTMLAudioElement | null>(null);
+  const bgWavUrlRef = useRef<string | null>(null);
+  const bgBounceKeyRef = useRef<string>('');
+  const latestBounceKeyRef = useRef<string>('');
+  const bgBouncePromiseRef = useRef<Promise<string | null> | null>(null);
+  const usingNativeAudioRef = useRef(false);
+  const startPlaybackRef = useRef<(() => Promise<void>) | null>(null);
   const isPlayingRef = useRef(false);
   const playTimeRef = useRef(0);
   const baseAudioTimeRef = useRef(0);
   const baseSongTimeRef = useRef(0);
   const speedRef = useRef(1.0);
   const loopRef = useRef(false);
+  const volumeRef = useRef(0.86);
+  const mutedRef = useRef(false);
   const schedulerIntervalRef = useRef<BackgroundTimerHandle | null>(null);
-  const keepAliveRef = useRef<BackgroundMediaKeepAlive | null>(null);
   const lastMediaPosSyncRef = useRef(0);
   const mediaDurationRef = useRef(0);
   const eventCursorRef = useRef(0);
@@ -288,6 +303,36 @@ const MidiPianoPlayer: React.FC = () => {
     return midiData ? midiData.notes.some((n) => n.isDrum) : false;
   }, [midiData]);
 
+  const pedalSegments = useMemo(() => {
+    if (!midiData) return [];
+    const segs: { startSec: number; endSec: number }[] = [];
+    let openStart: number | null = null;
+    for (const cc of midiData.pedalEvents) {
+      if (cc.controller !== 64) continue;
+      if (excludeDrums && cc.channel === 9) continue;
+      if (hiddenTracks.has(cc.track)) continue;
+      if (cc.value >= 64) {
+        if (openStart === null) openStart = cc.timeSec;
+      } else if (openStart !== null) {
+        if (cc.timeSec > openStart + 0.02) {
+          segs.push({ startSec: openStart, endSec: cc.timeSec });
+        }
+        openStart = null;
+      }
+    }
+    if (openStart !== null) {
+      segs.push({ startSec: openStart, endSec: midiData.durationSec });
+    }
+    return segs;
+  }, [midiData, excludeDrums, hiddenTracks]);
+
+  const bounceKey = useMemo(() => {
+    if (!midiData || filteredNotes.length === 0) return '';
+    return `${midiData.fileName}|${filteredNotes.length}|${voicing}|${reverb.toFixed(2)}`;
+  }, [midiData, filteredNotes.length, voicing, reverb]);
+
+  latestBounceKeyRef.current = bounceKey;
+
   const syncMediaPositionState = useCallback((overridePosSec?: number) => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
@@ -321,27 +366,63 @@ const MidiPianoPlayer: React.FC = () => {
     refreshCacheStats().catch(() => {});
   }, [refreshCacheStats]);
 
+  const getExactCurrentSongTime = useCallback((): number => {
+    if (!isPlayingRef.current) {
+      return playTimeRef.current;
+    }
+    if (usingNativeAudioRef.current && bgAudioRef.current) {
+      return Math.max(0, bgAudioRef.current.currentTime);
+    }
+    if (!engineRef.current) {
+      return playTimeRef.current;
+    }
+    const ctxTime = engineRef.current.getCurrentTime();
+    const elapsed = (ctxTime - baseAudioTimeRef.current) * speedRef.current;
+    return Math.max(0, baseSongTimeRef.current + elapsed);
+  }, []);
+
   // Keep refs synced with state
   useEffect(() => {
     speedRef.current = playbackSpeed;
-    if (isPlayingRef.current && engineRef.current) {
-      const ctxTime = engineRef.current.getCurrentTime();
-      const curSong = getExactCurrentSongTime();
-      baseSongTimeRef.current = curSong;
-      baseAudioTimeRef.current = ctxTime;
-      syncMediaPositionState(curSong);
+    if (bgAudioRef.current) {
+      try {
+        bgAudioRef.current.playbackRate = playbackSpeed;
+      } catch {
+        // ignore unsupported playbackRate
+      }
     }
-  }, [playbackSpeed, syncMediaPositionState]);
+    if (isPlayingRef.current) {
+      if (usingNativeAudioRef.current && bgAudioRef.current) {
+        syncMediaPositionState(bgAudioRef.current.currentTime);
+      } else if (engineRef.current) {
+        const ctxTime = engineRef.current.getCurrentTime();
+        const curSong = getExactCurrentSongTime();
+        baseSongTimeRef.current = curSong;
+        baseAudioTimeRef.current = ctxTime;
+        syncMediaPositionState(curSong);
+      }
+    }
+  }, [playbackSpeed, syncMediaPositionState, getExactCurrentSongTime]);
 
   useEffect(() => {
     loopRef.current = isLoop;
+    if (bgAudioRef.current && usingNativeAudioRef.current) {
+      bgAudioRef.current.loop = isLoop;
+    }
   }, [isLoop]);
 
   useEffect(() => {
+    volumeRef.current = volume;
+    mutedRef.current = isMuted;
     if (!engineRef.current) {
       engineRef.current = new ConcertGrandPianoEngine();
     }
-    engineRef.current.setVolume(isMuted ? 0 : volume);
+    const effectiveVol = isMuted ? 0 : volume;
+    engineRef.current.setVolume(effectiveVol);
+    if (bgAudioRef.current) {
+      bgAudioRef.current.volume = Math.max(0, Math.min(1, effectiveVol));
+      bgAudioRef.current.muted = isMuted;
+    }
   }, [volume, isMuted]);
 
   useEffect(() => {
@@ -352,13 +433,12 @@ const MidiPianoPlayer: React.FC = () => {
     engineRef.current?.setVoicing(voicing);
   }, [voicing]);
 
-  const getExactCurrentSongTime = useCallback((): number => {
-    if (!isPlayingRef.current || !engineRef.current) {
-      return playTimeRef.current;
-    }
-    const ctxTime = engineRef.current.getCurrentTime();
-    const elapsed = (ctxTime - baseAudioTimeRef.current) * speedRef.current;
-    return Math.max(0, baseSongTimeRef.current + elapsed);
+  // Set webkit-playsinline for older iOS Safari so <audio> plays seamlessly inline & in background
+  useEffect(() => {
+    const el = bgAudioRef.current;
+    if (!el) return;
+    el.setAttribute('playsinline', 'true');
+    el.setAttribute('webkit-playsinline', 'true');
   }, []);
 
   const ensureAudioInitialized = useCallback(async (notesSubset?: MidiNote[]) => {
@@ -400,19 +480,158 @@ const MidiPianoPlayer: React.FC = () => {
     }
   }, [isPreloadingCache, isAudioLoading, ensureAudioInitialized, refreshCacheStats]);
 
-  const stopScheduler = useCallback(() => {
+  const stopSchedulerOnly = useCallback(() => {
     if (schedulerIntervalRef.current !== null) {
       schedulerIntervalRef.current.stop();
       schedulerIntervalRef.current = null;
     }
-    keepAliveRef.current?.deactivate();
+    engineRef.current?.allNotesOff();
+  }, []);
+
+  const stopScheduler = useCallback(() => {
+    stopSchedulerOnly();
+    const el = bgAudioRef.current;
+    if (el) {
+      try {
+        el.pause();
+      } catch {
+        // ignore
+      }
+    }
+    usingNativeAudioRef.current = false;
     isPlayingRef.current = false;
     setIsPlaying(false);
-    engineRef.current?.allNotesOff();
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.playbackState = playTimeRef.current > 0 ? 'paused' : 'none';
     }
-  }, []);
+  }, [stopSchedulerOnly]);
+
+  const startBgBounce = useCallback(
+    (key: string): Promise<string | null> => {
+      if (!midiData || !key || filteredNotes.length === 0) return Promise.resolve(null);
+      if (bgWavUrlRef.current && bgBounceKeyRef.current === key) {
+        return Promise.resolve(bgWavUrlRef.current);
+      }
+      if (bgBouncePromiseRef.current && latestBounceKeyRef.current === key) {
+        return bgBouncePromiseRef.current;
+      }
+
+      setIsPreparingBgAudio(true);
+      const input = {
+        notes: filteredNotes.map((n) => ({
+          midi: n.midi,
+          velocity: n.velocity,
+          channel: n.channel,
+          startSec: n.startSec,
+          endSec: n.endSec,
+        })),
+        pedalSegments,
+        durationSec: midiData.durationSec,
+        voicing,
+        reverbAmount: reverb,
+      };
+
+      const promise = renderMidiToWavBlobUrl(input)
+        .then((url) => {
+          // Discard if song/settings changed while rendering
+          if (latestBounceKeyRef.current !== key) {
+            URL.revokeObjectURL(url);
+            return null;
+          }
+          if (bgWavUrlRef.current && bgWavUrlRef.current !== url) {
+            URL.revokeObjectURL(bgWavUrlRef.current);
+          }
+          bgWavUrlRef.current = url;
+          bgBounceKeyRef.current = key;
+          setBgAudioReady(true);
+
+          // Seamlessly hand off active live playback onto native <audio> WAV for true OS background playback
+          const el = bgAudioRef.current;
+          if (el && isPlayingRef.current && !usingNativeAudioRef.current) {
+            const handoffSec = Math.max(0, Math.min(midiData.durationSec, getExactCurrentSongTime()));
+            el.src = url;
+            el.loop = loopRef.current;
+            el.playbackRate = speedRef.current;
+            el.volume = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current));
+            el.muted = mutedRef.current;
+            try {
+              el.currentTime = handoffSec;
+            } catch {
+              // Wait for metadata if needed
+            }
+            const trySwap = () => {
+              if (!isPlayingRef.current || latestBounceKeyRef.current !== key) return;
+              try {
+                if (Math.abs(el.currentTime - handoffSec) > 0.25) {
+                  el.currentTime = Math.max(0, Math.min(midiData.durationSec, getExactCurrentSongTime()));
+                }
+              } catch {
+                // ignore
+              }
+              el.play()
+                .then(() => {
+                  if (isPlayingRef.current && latestBounceKeyRef.current === key) {
+                    usingNativeAudioRef.current = true;
+                    stopSchedulerOnly();
+                    syncMediaPositionState(el.currentTime);
+                  }
+                })
+                .catch(() => {
+                  // Keep live Web Audio running gracefully if OS refuses swap
+                });
+            };
+            if (el.readyState >= 1) {
+              trySwap();
+            } else {
+              el.addEventListener('loadedmetadata', trySwap, { once: true });
+            }
+          }
+          return url;
+        })
+        .catch(() => null)
+        .finally(() => {
+          if (bgBouncePromiseRef.current === promise) {
+            bgBouncePromiseRef.current = null;
+          }
+          if (latestBounceKeyRef.current === key) {
+            setIsPreparingBgAudio(false);
+          }
+        });
+
+      bgBouncePromiseRef.current = promise;
+      return promise;
+    },
+    [midiData, filteredNotes, pedalSegments, voicing, reverb, getExactCurrentSongTime, stopSchedulerOnly, syncMediaPositionState]
+  );
+
+  // If user changes voicing/reverb/track filter, invalidate old WAV bounce so new sound plays immediately
+  useEffect(() => {
+    if (!bounceKey) {
+      setBgAudioReady(false);
+      return;
+    }
+    if (bgBounceKeyRef.current && bgBounceKeyRef.current !== bounceKey) {
+      setBgAudioReady(false);
+      if (bgWavUrlRef.current) {
+        URL.revokeObjectURL(bgWavUrlRef.current);
+        bgWavUrlRef.current = null;
+      }
+      bgBounceKeyRef.current = '';
+      if (usingNativeAudioRef.current) {
+        const cur = getExactCurrentSongTime();
+        playTimeRef.current = cur;
+        usingNativeAudioRef.current = false;
+        const el = bgAudioRef.current;
+        if (el) {
+          el.pause();
+        }
+        // Restart live Web Audio scheduler seamlessly so user hears updated voicing/reverb/tracks immediately
+        if (isPlayingRef.current) {
+          startPlaybackRef.current?.();
+        }
+      }
+    }
+  }, [bounceKey, getExactCurrentSongTime]);
 
   const restorePedalsAtTime = useCallback(
     (songTime: number) => {
@@ -447,6 +666,14 @@ const MidiPianoPlayer: React.FC = () => {
         timelineInputRef.current.value = clamped.toString();
       }
 
+      if (usingNativeAudioRef.current && bgAudioRef.current) {
+        try {
+          bgAudioRef.current.currentTime = clamped;
+        } catch {
+          // ignore if seeking before metadata
+        }
+      }
+
       // Advance cursor binary-search style
       let lo = 0;
       let hi = schedulerEvents.length;
@@ -460,7 +687,7 @@ const MidiPianoPlayer: React.FC = () => {
       }
       eventCursorRef.current = lo;
 
-      if (isPlayingRef.current && engineRef.current) {
+      if (isPlayingRef.current && !usingNativeAudioRef.current && engineRef.current) {
         engineRef.current.allNotesOff();
         if (preservePlayback) {
           const nowAudio = engineRef.current.getCurrentTime();
@@ -480,21 +707,90 @@ const MidiPianoPlayer: React.FC = () => {
   const startPlayback = useCallback(async () => {
     if (!midiData) return;
 
-    // Activate silent HTMLAudio keepalive inside user-gesture turn for iOS/Android lock-screen support
-    if (!keepAliveRef.current) {
-      keepAliveRef.current = new BackgroundMediaKeepAlive();
+    // 1. Tell iOS Safari 16.4+ to treat this tab as a true media player (mute-switch bypass + background)
+    setAudioSessionPlayback();
+
+    let startFrom = playTimeRef.current;
+    if (startFrom >= midiData.durationSec - 0.05) {
+      startFrom = 0;
+      playTimeRef.current = 0;
     }
-    keepAliveRef.current.activate().catch(() => {});
+
+    const el = bgAudioRef.current;
+    const hasReadyWav = Boolean(bgWavUrlRef.current && bgBounceKeyRef.current === bounceKey);
+
+    // 2. FAST PATH: Native stereo <audio> WAV already rendered — 100% OS-native background playback!
+    if (el && hasReadyWav && bgWavUrlRef.current) {
+      stopSchedulerOnly();
+      if (el.src !== bgWavUrlRef.current) {
+        el.src = bgWavUrlRef.current;
+      }
+      el.loop = loopRef.current;
+      el.playbackRate = speedRef.current;
+      el.volume = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current));
+      el.muted = mutedRef.current;
+      try {
+        el.currentTime = startFrom;
+      } catch {
+        // ignore before metadata
+      }
+      try {
+        await el.play();
+        usingNativeAudioRef.current = true;
+        isPlayingRef.current = true;
+        setIsPlaying(true);
+        userScrolledManuallyRef.current = false;
+        if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+          navigator.mediaSession.playbackState = 'playing';
+        }
+        syncMediaPositionState(startFrom);
+        return;
+      } catch {
+        // Fall through to live Web Audio if native play fails
+      }
+    }
+
+    // 3. Synchronously unlock the exact same <audio> element inside the tap gesture
+    //    so iOS Safari allows the async WAV handoff once offline rendering finishes.
+    if (el && !hasReadyWav) {
+      el.src = getSilentWavDataUrl();
+      el.loop = true;
+      el.volume = 1.0;
+      el.muted = false;
+      el.play().catch(() => {});
+    }
 
     await ensureAudioInitialized(filteredNotes);
     if (!engineRef.current) return;
 
     await engineRef.current.resumeIfSuspended();
 
-    let startFrom = playTimeRef.current;
-    if (startFrom >= midiData.durationSec - 0.05) {
-      startFrom = 0;
-      playTimeRef.current = 0;
+    // Re-check after async sample load in case bounce finished
+    if (el && bgWavUrlRef.current && bgBounceKeyRef.current === bounceKey) {
+      el.src = bgWavUrlRef.current;
+      el.loop = loopRef.current;
+      el.playbackRate = speedRef.current;
+      el.volume = mutedRef.current ? 0 : Math.max(0, Math.min(1, volumeRef.current));
+      el.muted = mutedRef.current;
+      try {
+        el.currentTime = startFrom;
+      } catch {
+        // ignore
+      }
+      try {
+        await el.play();
+        usingNativeAudioRef.current = true;
+        isPlayingRef.current = true;
+        setIsPlaying(true);
+        userScrolledManuallyRef.current = false;
+        if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+          navigator.mediaSession.playbackState = 'playing';
+        }
+        syncMediaPositionState(startFrom);
+        return;
+      } catch {
+        // Fall back to live Web Audio
+      }
     }
 
     // Binary search cursor
@@ -513,6 +809,7 @@ const MidiPianoPlayer: React.FC = () => {
     const nowAudio = engineRef.current.getCurrentTime();
     baseSongTimeRef.current = startFrom;
     baseAudioTimeRef.current = nowAudio + 0.045;
+    usingNativeAudioRef.current = false;
     isPlayingRef.current = true;
     setIsPlaying(true);
     userScrolledManuallyRef.current = false;
@@ -525,14 +822,18 @@ const MidiPianoPlayer: React.FC = () => {
 
     restorePedalsAtTime(startFrom);
 
+    // Kick off background offline WAV bounce so iOS/OS lock-screen playback becomes rock solid
+    if (bounceKey) {
+      startBgBounce(bounceKey);
+    }
+
     if (schedulerIntervalRef.current !== null) {
       schedulerIntervalRef.current.stop();
     }
 
     const LOOKAHEAD_SEC = 0.18;
-    // Unthrottled Web Worker timer so playback runs smoothly even in background tabs & locked screens
     schedulerIntervalRef.current = startBackgroundInterval(() => {
-      if (!isPlayingRef.current || !engineRef.current || !midiData) return;
+      if (!isPlayingRef.current || usingNativeAudioRef.current || !engineRef.current || !midiData) return;
 
       const ctxNow = engineRef.current.getCurrentTime();
       const curSong = Math.max(
@@ -559,7 +860,6 @@ const MidiPianoPlayer: React.FC = () => {
       }
       eventCursorRef.current = cursor;
 
-      // Sync lock-screen / home-screen progress bar ~1x per second
       const perfNow = performance.now();
       if (perfNow - lastMediaPosSyncRef.current >= 950) {
         lastMediaPosSyncRef.current = perfNow;
@@ -567,7 +867,6 @@ const MidiPianoPlayer: React.FC = () => {
         engineRef.current.resumeIfSuspended().catch(() => {});
       }
 
-      // End of piece handling (wait small 0.25s tail after last note ends)
       if (curSong >= midiData.durationSec + 0.25) {
         if (loopRef.current) {
           engineRef.current.allNotesOff();
@@ -586,7 +885,20 @@ const MidiPianoPlayer: React.FC = () => {
         }
       }
     }, 24);
-  }, [midiData, filteredNotes, schedulerEvents, ensureAudioInitialized, restorePedalsAtTime, stopScheduler, syncMediaPositionState]);
+  }, [
+    midiData,
+    filteredNotes,
+    bounceKey,
+    schedulerEvents,
+    ensureAudioInitialized,
+    restorePedalsAtTime,
+    stopScheduler,
+    stopSchedulerOnly,
+    startBgBounce,
+    syncMediaPositionState,
+  ]);
+
+  startPlaybackRef.current = startPlayback;
 
   const pausePlayback = useCallback(() => {
     const current = getExactCurrentSongTime();
@@ -598,6 +910,15 @@ const MidiPianoPlayer: React.FC = () => {
 
   const stopPlayback = useCallback(() => {
     playTimeRef.current = 0;
+    const el = bgAudioRef.current;
+    if (el) {
+      try {
+        el.pause();
+        el.currentTime = 0;
+      } catch {
+        // ignore
+      }
+    }
     stopScheduler();
     setUiTimeSec(0);
     userScrolledManuallyRef.current = false;
@@ -815,12 +1136,14 @@ const MidiPianoPlayer: React.FC = () => {
     syncMediaPositionState,
   ]);
 
-  // Auto-resume Web Audio when returning to foreground or if OS temporarily interrupts context
+  // Auto-resume playback clock when returning to foreground
   useEffect(() => {
     const onVisibility = () => {
-      if (isPlayingRef.current) {
+      if (!isPlayingRef.current) return;
+      if (usingNativeAudioRef.current && bgAudioRef.current) {
+        syncMediaPositionState(bgAudioRef.current.currentTime);
+      } else {
         engineRef.current?.resumeIfSuspended().catch(() => {});
-        keepAliveRef.current?.activate().catch(() => {});
         syncMediaPositionState(getExactCurrentSongTime());
       }
     };
@@ -838,8 +1161,19 @@ const MidiPianoPlayer: React.FC = () => {
         schedulerIntervalRef.current.stop();
         schedulerIntervalRef.current = null;
       }
-      keepAliveRef.current?.dispose();
-      keepAliveRef.current = null;
+      if (bgAudioRef.current) {
+        try {
+          bgAudioRef.current.pause();
+          bgAudioRef.current.removeAttribute('src');
+          bgAudioRef.current.load();
+        } catch {
+          // ignore
+        }
+      }
+      if (bgWavUrlRef.current) {
+        URL.revokeObjectURL(bgWavUrlRef.current);
+        bgWavUrlRef.current = null;
+      }
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
       }
@@ -1691,7 +2025,7 @@ const MidiPianoPlayer: React.FC = () => {
 
   return (
     <div
-      className="animate-fade-in-up space-y-4 sm:space-y-5"
+      className="animate-fade-in-up space-y-3"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragOver(true);
@@ -1713,60 +2047,36 @@ const MidiPianoPlayer: React.FC = () => {
         }}
       />
 
-      {/* Focused Header Banner */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md shrink-0">
-              <Piano className="w-5 h-5 sm:w-6 sm:h-6" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="text-lg sm:text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight truncate">
-                MIDI ピアノロールプレイヤー
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                マルチベロシティ・コンサートグランドピアノ音源 (Steinway / CFX) · 正確な拍グリッドとGarageBand風ピアノロール表示
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {midiData && (
-            <>
-              <button
-                type="button"
-                onClick={handleDownloadCurrent}
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                title="現在のMIDIファイルをダウンロード (.mid)"
-              >
-                <Download className="w-4 h-4 shrink-0" />
-                <span>.mid保存</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsZenMode(true)}
-                className="min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
-                title="全画面でノート・鍵盤・楽譜だけで楽しむ"
-              >
-                <Maximize2 className="w-4 h-4 shrink-0" />
-                <span>全画面・楽譜</span>
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <FileUp className="w-4 h-4 shrink-0" />
-            <span>{midiData ? '別のMIDIを開く' : 'MIDIファイルを選択'}</span>
-          </button>
-        </div>
-      </div>
+      {/* Native <audio> element playing offline-rendered stereo Steinway WAV for true iOS/OS background playback */}
+      <audio
+        ref={bgAudioRef}
+        playsInline
+        preload="auto"
+        className="hidden"
+        onTimeUpdate={(e) => {
+          if (!usingNativeAudioRef.current || !isPlayingRef.current) return;
+          const t = e.currentTarget.currentTime;
+          playTimeRef.current = Math.min(midiData?.durationSec || t, t);
+          const now = performance.now();
+          if (now - lastMediaPosSyncRef.current >= 950) {
+            lastMediaPosSyncRef.current = now;
+            syncMediaPositionState(t);
+          }
+        }}
+        onEnded={() => {
+          if (!usingNativeAudioRef.current) return;
+          if (!loopRef.current) {
+            playTimeRef.current = 0;
+            stopScheduler();
+            setUiTimeSec(0);
+            if (timelineInputRef.current) timelineInputRef.current.value = '0';
+            syncMediaPositionState(0);
+          }
+        }}
+      />
 
       {errorMsg && (
-        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/70 text-red-700 dark:text-red-300 rounded-2xl px-4 py-3 text-xs sm:text-sm font-bold flex items-center justify-between gap-3">
+        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/70 text-red-700 dark:text-red-300 rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-bold flex items-center justify-between gap-3">
           <span>{errorMsg}</span>
           <button
             onClick={() => setErrorMsg(null)}
@@ -1778,263 +2088,258 @@ const MidiPianoPlayer: React.FC = () => {
       )}
 
       {!midiData ? (
-        /* EMPTY DROPZONE + INSTANT DEMO STAGE */
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-8 md:p-10 shadow-sm space-y-6">
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            className={`cursor-pointer group flex flex-col items-center justify-center border-2 border-dashed rounded-2xl sm:rounded-3xl p-8 sm:p-14 transition-all ${
-              isDragOver
-                ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 scale-[0.99]'
-                : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/40 hover:border-emerald-400 dark:hover:border-emerald-600'
-            }`}
-          >
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 shadow-sm flex items-center justify-center text-slate-400 dark:text-slate-500 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors mb-5">
-              <FileUp className="w-8 h-8 sm:w-10 sm:h-10 stroke-[1.6]" />
+        /* CLEAN EMPTY STAGE */
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-8 shadow-sm space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                <Piano className="w-5 h-5" />
+              </span>
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight truncate">
+                MIDI ピアノ
+              </h2>
             </div>
-            <h3 className="text-base sm:text-xl font-extrabold text-slate-800 dark:text-slate-100 text-center mb-2">
-              ここに MIDI ファイル (.mid / .midi) をドロップ
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 text-center max-w-lg leading-relaxed">
-              マルチトラック・テンポ変化・拍子記号・サステインペダル（CC#64）を正確に解析し、グランドピアノ音源とリアルタイム連動鍵盤で再生します。
-            </p>
-          </div>
 
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              手元にMIDIファイルがない場合は、内蔵のデモ演奏ですぐに音色とピアノロールを確認できます。
-            </div>
-            <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 shrink-0">
-              <div className="flex items-stretch rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
-                <button
-                  type="button"
-                  onClick={() => handleLoadDemo('ballad')}
-                  className="min-h-[42px] px-3 sm:px-3.5 py-2 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Music className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>Midnight Tokyo Drive (J-Pop Jazz)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDownloadDemo('ballad')}
-                  title="Midnight Tokyo Drive (J-Pop Jazz) を .mid でダウンロード"
-                  aria-label="Midnight Tokyo Drive をMIDIダウンロード"
-                  className="min-w-[42px] min-h-[42px] flex items-center justify-center border-l border-slate-200 dark:border-slate-700 hover:bg-sky-100 dark:hover:bg-sky-950/60 text-sky-600 dark:text-sky-400 transition-colors cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="flex items-stretch rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
-                <button
-                  type="button"
-                  onClick={() => handleLoadDemo('prelude')}
-                  className="min-h-[42px] px-3 sm:px-3.5 py-2 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Music className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                  <span>Nocturne in D Minor</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDownloadDemo('prelude')}
-                  title="Nocturne in D Minor を .mid でダウンロード"
-                  aria-label="Nocturne in D Minor をMIDIダウンロード"
-                  className="min-w-[42px] min-h-[42px] flex items-center justify-center border-l border-slate-200 dark:border-slate-700 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 transition-colors cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Persistent offline piano sample cache status strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px] sm:text-xs">
-            <span className="text-slate-500 dark:text-slate-400">
-              バックグラウンド再生・ロック画面操作・オフライン音源キャッシュに対応
-            </span>
             {isPreloadingCache || isAudioLoading ? (
-              <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-bold tabular-nums">
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                <span>音源を保存中 {sampleLoadPercent}%</span>
+              <span className="inline-flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 font-bold tabular-nums shrink-0">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>保存中 {sampleLoadPercent}%</span>
               </span>
             ) : cacheStats && cacheStats.count >= 25 ? (
-              <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold tabular-nums">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>オフライン音源保存済 ({formatCacheSize(cacheStats.totalBytes)})</span>
+              <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-bold tabular-nums shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">音源保存済 ({formatCacheSize(cacheStats.totalBytes)})</span>
+                <span className="sm:hidden">保存済</span>
               </span>
             ) : (
               <button
                 type="button"
                 onClick={handlePreloadCache}
-                className="min-h-[34px] px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
               >
-                <HardDrive className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span>
-                  {cacheStats && cacheStats.count > 0
-                    ? `音源を全保存 (${cacheStats.count}件保存済)`
-                    : 'オフライン音源を保存'}
-                </span>
+                <HardDrive className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>音源保存</span>
               </button>
             )}
           </div>
+
+          <div
+            onClick={() => fileInputRef.current?.click()}
+            className={`cursor-pointer group flex flex-col items-center justify-center border-2 border-dashed rounded-2xl p-8 sm:p-14 transition-all ${
+              isDragOver
+                ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 scale-[0.99]'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/40 hover:border-emerald-400 dark:hover:border-emerald-600'
+            }`}
+          >
+            <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 shadow-sm flex items-center justify-center text-slate-400 group-hover:text-emerald-600 transition-colors mb-4">
+              <FileUp className="w-7 h-7 stroke-[1.6]" />
+            </div>
+            <p className="text-sm sm:text-base font-extrabold text-slate-800 dark:text-slate-100 text-center">
+              MIDIファイル (.mid) を選択・ドロップ
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="flex items-stretch rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80">
+              <button
+                type="button"
+                onClick={() => handleLoadDemo('ballad')}
+                className="flex-1 min-h-[46px] px-3.5 py-2 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors cursor-pointer text-left"
+              >
+                <Music className="w-4 h-4 text-sky-500 shrink-0" />
+                <span className="truncate">Midnight Tokyo Drive (J-Pop Jazz)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadDemo('ballad')}
+                aria-label="Midnight Tokyo Drive をダウンロード"
+                title=".mid 保存"
+                className="min-w-[44px] flex items-center justify-center border-l border-slate-200 dark:border-slate-700 hover:bg-sky-50 dark:hover:bg-sky-950/60 text-sky-600 dark:text-sky-400 transition-colors cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-stretch rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80">
+              <button
+                type="button"
+                onClick={() => handleLoadDemo('prelude')}
+                className="flex-1 min-h-[46px] px-3.5 py-2 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors cursor-pointer text-left"
+              >
+                <Music className="w-4 h-4 text-emerald-500 shrink-0" />
+                <span className="truncate">Nocturne in D Minor</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadDemo('prelude')}
+                aria-label="Nocturne in D Minor をダウンロード"
+                title=".mid 保存"
+                className="min-w-[44px] flex items-center justify-center border-l border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 transition-colors cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
         </div>
       ) : (
-        /* GARAGEBAND-INSPIRED STUDIO WORKSPACE */
+        /* STREAMLINED STUDIO WORKSPACE */
         <div
           className={`bg-[#1a1c22] text-slate-100 rounded-2xl sm:rounded-3xl border shadow-2xl overflow-hidden transition-colors ${
             isDragOver ? 'border-emerald-400 ring-2 ring-emerald-500/40' : 'border-slate-700/80 dark:border-slate-800'
           }`}
         >
-          {/* 1. GARAGEBAND TOP ALUMINUM TRANSPORT & LCD STRIP */}
-          <div className="bg-gradient-to-b from-[#343841] to-[#262930] border-b border-black/70 px-3 sm:px-4 py-2.5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-            {/* Left: File Info & Transport Controls */}
-            <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5">
-              <div className="flex items-center gap-1 bg-[#1b1d22] p-1 rounded-xl border border-white/10 shadow-inner">
-                <button
-                  type="button"
-                  onClick={() => seekToTime(0)}
-                  title="先頭へ (Home)"
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <SkipBack className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepBar(-1)}
-                  title="1小節戻る (←)"
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => (isPlaying ? pausePlayback() : startPlayback())}
-                  title={isPlaying ? '一時停止 (Space)' : '再生 (Space)'}
-                  disabled={isAudioLoading}
-                  className={`min-w-[44px] h-9 px-3 rounded-lg flex items-center justify-center gap-1.5 font-bold text-xs transition-all cursor-pointer tabular-nums ${
-                    isAudioLoading
-                      ? 'bg-amber-600/80 text-white cursor-wait'
-                      : isPlaying
-                      ? 'bg-emerald-500 text-slate-950 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
-                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                  }`}
-                >
-                  {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
-                  <span className="hidden sm:inline whitespace-nowrap">
-                    {isAudioLoading ? `音源読込 ${sampleLoadPercent}%` : isPlaying ? '一時停止' : '再生'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={stopPlayback}
-                  title="停止"
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepBar(1)}
-                  title="1小節進む (→)"
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsLoop((l) => !l)}
-                  title="ループ再生"
-                  className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                    isLoop
-                      ? 'bg-sky-500/25 text-sky-300 border border-sky-400/40'
-                      : 'text-slate-400 hover:text-white hover:bg-white/10'
-                  }`}
-                >
-                  <Repeat className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Mobile-only compact song title */}
-              <div className="sm:hidden text-xs font-bold text-slate-300 truncate max-w-[140px]">
-                {midiData.fileName}
-              </div>
+          {/* 1. SINGLE UNIFIED TRANSPORT BAR */}
+          <div className="bg-gradient-to-b from-[#343841] to-[#262930] border-b border-black/70 px-2.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+            {/* Transport Buttons */}
+            <div className="flex items-center gap-0.5 bg-[#1b1d22] p-0.5 rounded-xl border border-white/10">
+              <button
+                type="button"
+                onClick={() => seekToTime(0)}
+                title="先頭へ"
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <SkipBack className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => (isPlaying ? pausePlayback() : startPlayback())}
+                title={isPlaying ? '一時停止 (Space)' : '再生 (Space)'}
+                disabled={isAudioLoading}
+                className={`min-w-[44px] h-9 px-3 rounded-lg flex items-center justify-center gap-1.5 font-bold text-xs transition-all cursor-pointer tabular-nums ${
+                  isAudioLoading
+                    ? 'bg-amber-600/80 text-white cursor-wait'
+                    : isPlaying
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                }`}
+              >
+                {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+                {isAudioLoading && <span>{sampleLoadPercent}%</span>}
+              </button>
+              <button
+                type="button"
+                onClick={stopPlayback}
+                title="停止"
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-red-400 hover:bg-white/10 cursor-pointer"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsLoop((l) => !l)}
+                title="ループ"
+                className={`w-9 h-9 rounded-lg flex items-center justify-center cursor-pointer ${
+                  isLoop ? 'bg-sky-500/25 text-sky-300' : 'text-slate-400 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Repeat className="w-4 h-4" />
+              </button>
             </div>
 
-            {/* Center: GarageBand Recessed Dark OLED LCD Readout */}
-            <div className="bg-[#0b1016] border border-black/90 shadow-[inset_0_2px_6px_rgba(0,0,0,0.85)] rounded-xl px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between sm:justify-center gap-x-4 sm:gap-x-6 gap-y-1 font-mono tabular-nums">
-              <div className="flex flex-col items-start sm:items-center">
-                <span className="text-[9px] text-slate-500 tracking-wider leading-none">BAR . BEAT</span>
-                <span ref={lcdBarRef} className="text-sm sm:text-base font-bold text-emerald-400 leading-tight">
-                  001 . 1
-                </span>
+            {/* Compact LCD Readout */}
+            <div className="bg-[#0b1016] border border-black/80 rounded-xl px-3 py-1 flex items-center gap-2.5 sm:gap-3.5 font-mono tabular-nums text-xs">
+              <span ref={lcdBarRef} className="hidden sm:inline font-bold text-emerald-400">
+                001 . 1
+              </span>
+              <span ref={lcdTimeRef} className="font-bold text-sky-300">
+                {formatTimeMMSS(uiTimeSec)} / {formatTimeMMSS(midiData.durationSec)}
+              </span>
+              <span className="hidden md:inline text-slate-400">
+                <span ref={lcdBpmRef}>{midiData.initialBpm.toFixed(0)} BPM</span> · {midiData.initialTimeSig}
+              </span>
+              <span
+                ref={lcdPedalRef}
+                data-active="false"
+                title="サステインペダル"
+                className="w-2 h-2 rounded-full bg-slate-700 data-[active=true]:bg-amber-400 data-[active=true]:shadow-[0_0_6px_rgba(251,191,36,0.9)] transition-colors shrink-0"
+              />
+            </div>
+
+            {/* Right Actions: View Switch + Fullscreen + Settings Toggle */}
+            <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
+              <div className="flex items-center bg-[#181a20] p-0.5 rounded-lg border border-white/10 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('roll')}
+                  className={`px-2.5 py-1.5 rounded-md cursor-pointer transition-colors ${
+                    viewMode === 'roll' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  ロール
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('waterfall')}
+                  className={`px-2.5 py-1.5 rounded-md cursor-pointer transition-colors ${
+                    viewMode === 'waterfall' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  フォール
+                </button>
               </div>
 
-              <div className="w-px h-6 bg-white/10 hidden sm:block" />
+              <button
+                type="button"
+                onClick={() => setIsZenMode(true)}
+                title="全画面・楽譜"
+                className="h-9 px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">全画面</span>
+              </button>
 
-              <div className="flex flex-col items-start sm:items-center">
-                <span className="text-[9px] text-slate-500 tracking-wider leading-none">TIME</span>
-                <span ref={lcdTimeRef} className="text-xs sm:text-sm font-bold text-sky-300 leading-tight">
-                  {formatTimeMMSS(uiTimeSec)} / {formatTimeMMSS(midiData.durationSec)}
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowSettings((v) => !v)}
+                aria-label="設定"
+                className={`h-9 px-2.5 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                  showSettings
+                    ? 'bg-slate-100 text-slate-900 border-slate-100'
+                    : 'bg-[#1b1d22] text-slate-300 border-white/10 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                {showSettings ? <X className="w-3.5 h-3.5" /> : <Settings2 className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">設定</span>
+              </button>
+            </div>
+          </div>
 
-              <div className="w-px h-6 bg-white/10 hidden sm:block" />
-
-              <div className="flex items-center gap-3">
-                <div className="flex flex-col items-start sm:items-center">
-                  <span className="text-[9px] text-slate-500 tracking-wider leading-none">TEMPO / METER</span>
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200 leading-tight">
-                    <span ref={lcdBpmRef}>{midiData.initialBpm.toFixed(1)} BPM</span>
-                    <span className="text-slate-500">·</span>
-                    <span>{midiData.initialTimeSig}</span>
-                  </div>
+          {/* COLLAPSIBLE SETTINGS DRAWER (Default Closed) */}
+          {showSettings && (
+            <div className="bg-[#23262e] border-b border-black/60 px-3 sm:px-4 py-3 space-y-3 text-xs">
+              {/* Row 1: Voicing / Speed / Reverb / Volume */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-1.5 bg-[#181a20] px-2.5 py-1.5 rounded-lg border border-white/10">
+                  <Sliders className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <select
+                    value={voicing}
+                    onChange={(e) => setVoicing(e.target.value as PianoVoicing)}
+                    aria-label="音色"
+                    className="bg-transparent text-slate-200 font-bold outline-none cursor-pointer text-xs"
+                  >
+                    <option value="concert" className="bg-slate-900">Steinway Concert</option>
+                    <option value="warm" className="bg-slate-900">Warm Felt</option>
+                    <option value="studio" className="bg-slate-900">Bright CFX</option>
+                  </select>
                 </div>
 
-                <span
-                  ref={lcdPedalRef}
-                  data-active="false"
-                  className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800/80 text-slate-500 data-[active=true]:bg-amber-500/20 data-[active=true]:text-amber-300 data-[active=true]:border data-[active=true]:border-amber-400/50 transition-colors"
-                >
-                  PEDAL
-                </span>
-              </div>
-            </div>
+                <div className="flex items-center gap-1.5 bg-[#181a20] px-2.5 py-1.5 rounded-lg border border-white/10 tabular-nums">
+                  <span className="text-slate-400">速度</span>
+                  <select
+                    value={playbackSpeed}
+                    onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
+                    aria-label="再生速度"
+                    className="bg-transparent text-slate-200 font-bold outline-none cursor-pointer text-xs"
+                  >
+                    <option value="0.5" className="bg-slate-900">0.5x</option>
+                    <option value="0.75" className="bg-slate-900">0.75x</option>
+                    <option value="1" className="bg-slate-900">1.0x</option>
+                    <option value="1.25" className="bg-slate-900">1.25x</option>
+                    <option value="1.5" className="bg-slate-900">1.5x</option>
+                  </select>
+                </div>
 
-            {/* Right: Grand Piano Voicing, Speed, Reverb, Master Volume */}
-            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5">
-              {/* Voicing selector */}
-              <div className="flex items-center gap-1.5 bg-[#1b1d22] px-2.5 py-1.5 rounded-xl border border-white/10 text-xs">
-                <Sliders className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <select
-                  value={voicing}
-                  onChange={(e) => setVoicing(e.target.value as PianoVoicing)}
-                  aria-label="ピアノ音源キャラクター"
-                  className="bg-transparent text-slate-200 font-bold outline-none cursor-pointer text-xs"
-                >
-                  <option value="concert" className="bg-slate-900">Steinway Concert</option>
-                  <option value="warm" className="bg-slate-900">Warm Felt</option>
-                  <option value="studio" className="bg-slate-900">Bright CFX</option>
-                </select>
-              </div>
-
-              {/* Speed multiplier */}
-              <div className="flex items-center gap-1 bg-[#1b1d22] px-2 py-1.5 rounded-xl border border-white/10 text-xs tabular-nums">
-                <span className="text-slate-400 text-[11px]">速度</span>
-                <select
-                  value={playbackSpeed}
-                  onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value))}
-                  aria-label="再生速度"
-                  className="bg-transparent text-slate-200 font-bold outline-none cursor-pointer text-xs"
-                >
-                  <option value="0.5" className="bg-slate-900">0.5x</option>
-                  <option value="0.75" className="bg-slate-900">0.75x</option>
-                  <option value="1" className="bg-slate-900">1.0x</option>
-                  <option value="1.25" className="bg-slate-900">1.25x</option>
-                  <option value="1.5" className="bg-slate-900">1.5x</option>
-                </select>
-              </div>
-
-              {/* Reverb & Volume */}
-              <div className="flex items-center gap-2.5 bg-[#1b1d22] px-2.5 py-1.5 rounded-xl border border-white/10">
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <label className="flex items-center gap-1.5 bg-[#181a20] px-2.5 py-1.5 rounded-lg border border-white/10 text-slate-400">
                   <span>響き</span>
                   <input
                     type="range"
@@ -2043,13 +2348,11 @@ const MidiPianoPlayer: React.FC = () => {
                     step="0.05"
                     value={reverb}
                     onChange={(e) => setReverb(parseFloat(e.target.value))}
-                    className="w-14 accent-sky-400 cursor-pointer"
+                    className="w-16 accent-sky-400 cursor-pointer"
                   />
                 </label>
 
-                <div className="w-px h-4 bg-white/10" />
-
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 bg-[#181a20] px-2.5 py-1.5 rounded-lg border border-white/10">
                   <button
                     type="button"
                     onClick={() => setIsMuted((m) => !m)}
@@ -2072,56 +2375,15 @@ const MidiPianoPlayer: React.FC = () => {
                       setIsMuted(false);
                       setVolume(parseFloat(e.target.value));
                     }}
-                    className="w-16 accent-emerald-500 cursor-pointer"
+                    className="w-20 accent-emerald-500 cursor-pointer"
                   />
                 </div>
               </div>
-            </div>
-          </div>
 
-          {/* 2. TRACKS, VIEW SWITCH & ZOOM SUB-TOOLBAR */}
-          <div className="bg-[#23262e] border-b border-white/5 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            {/* Left: View Mode Switch + Song Filename */}
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex items-center bg-[#181a20] p-0.5 rounded-lg border border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('roll')}
-                  className={`px-3 py-1.5 rounded-md font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    viewMode === 'roll'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  ピアノロール (横)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('waterfall')}
-                  className={`px-3 py-1.5 rounded-md font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    viewMode === 'waterfall'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  フォールビュー (縦)
-                </button>
-              </div>
-
-              <div className="hidden sm:flex items-center gap-2 text-slate-400 tabular-nums">
-                <span className="font-bold text-slate-200 truncate max-w-[200px]" title={midiData.fileName}>
-                  {midiData.fileName}
-                </span>
-                <span>·</span>
-                <span>{filteredNotes.length.toLocaleString()} notes</span>
-              </div>
-            </div>
-
-            {/* Center/Right: Track Mute Filters + Range & Zoom */}
-            <div className="flex flex-wrap items-center gap-2">
-              {midiData.tracks.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1">
-                  {midiData.tracks.map((tr) => {
+              {/* Row 2: View & Track Filters */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/5">
+                {midiData.tracks.length > 1 &&
+                  midiData.tracks.map((tr) => {
                     const isHidden = hiddenTracks.has(tr.index);
                     if (excludeDrums && tr.isDrumOnly) return null;
                     return (
@@ -2129,8 +2391,7 @@ const MidiPianoPlayer: React.FC = () => {
                         key={tr.index}
                         type="button"
                         onClick={() => toggleTrackVisibility(tr.index)}
-                        title={`${tr.name} (${tr.noteCount} notes)`}
-                        className={`px-2 py-1 rounded-md border text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer max-w-[140px] ${
+                        className={`px-2 py-1 rounded-md border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer max-w-[140px] ${
                           isHidden
                             ? 'bg-transparent border-white/10 text-slate-500 opacity-60'
                             : 'bg-[#181a20] border-white/15 text-slate-200'
@@ -2145,154 +2406,150 @@ const MidiPianoPlayer: React.FC = () => {
                       </button>
                     );
                   })}
-                </div>
-              )}
 
-              {hasDrumNotes && (
-                <button
-                  type="button"
-                  onClick={() => setExcludeDrums((v) => !v)}
-                  className={`px-2.5 py-1 rounded-md border text-[11px] font-bold cursor-pointer transition-colors ${
-                    excludeDrums
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                      : 'bg-[#181a20] border-white/10 text-slate-400'
-                  }`}
-                >
-                  ドラムCh除外: {excludeDrums ? 'ON' : 'OFF'}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setRangeMode((r) => (r === 'auto' ? 'full88' : 'auto'))}
-                className="px-2.5 py-1 rounded-md bg-[#181a20] hover:bg-slate-800 border border-white/10 text-slate-300 font-bold text-[11px] cursor-pointer whitespace-nowrap"
-              >
-                {rangeMode === 'auto' ? '自動音域' : '88鍵フル'}
-              </button>
-
-              {viewMode === 'roll' ? (
-                <>
+                {hasDrumNotes && (
                   <button
                     type="button"
-                    onClick={() => setAutoFollow((f) => !f)}
-                    className={`px-2.5 py-1 rounded-md border text-[11px] font-bold cursor-pointer whitespace-nowrap ${
-                      autoFollow
-                        ? 'bg-sky-500/20 border-sky-400/40 text-sky-300'
+                    onClick={() => setExcludeDrums((v) => !v)}
+                    className={`px-2.5 py-1 rounded-md border text-[11px] font-bold cursor-pointer ${
+                      excludeDrums
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
                         : 'bg-[#181a20] border-white/10 text-slate-400'
                     }`}
                   >
-                    自動追従: {autoFollow ? 'ON' : 'OFF'}
+                    ドラム除外: {excludeDrums ? 'ON' : 'OFF'}
                   </button>
+                )}
 
-                  <div className="flex items-center bg-[#181a20] rounded-md border border-white/10 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setRangeMode((r) => (r === 'auto' ? 'full88' : 'auto'))}
+                  className="px-2.5 py-1 rounded-md bg-[#181a20] border border-white/10 text-slate-300 font-bold text-[11px] cursor-pointer"
+                >
+                  {rangeMode === 'auto' ? '自動音域' : '88鍵'}
+                </button>
+
+                {viewMode === 'roll' ? (
+                  <>
                     <button
                       type="button"
-                      onClick={() => setPixelsPerSec((p) => Math.max(25, Math.round(p * 0.8)))}
-                      title="縮小"
-                      className="p-1.5 text-slate-300 hover:bg-white/10 cursor-pointer"
+                      onClick={() => setAutoFollow((f) => !f)}
+                      className={`px-2.5 py-1 rounded-md border text-[11px] font-bold cursor-pointer ${
+                        autoFollow
+                          ? 'bg-sky-500/20 border-sky-400/40 text-sky-300'
+                          : 'bg-[#181a20] border-white/10 text-slate-400'
+                      }`}
                     >
-                      <ZoomOut className="w-3.5 h-3.5" />
+                      追従: {autoFollow ? 'ON' : 'OFF'}
                     </button>
+                    <div className="flex items-center bg-[#181a20] rounded-md border border-white/10 overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setPixelsPerSec((p) => Math.max(25, Math.round(p * 0.8)))}
+                        className="p-1.5 text-slate-300 hover:bg-white/10 cursor-pointer"
+                        title="縮小"
+                      >
+                        <ZoomOut className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleFitZoom}
+                        className="px-2 py-1 text-[10px] font-mono text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        FIT
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPixelsPerSec((p) => Math.min(480, Math.round(p * 1.25)))}
+                        className="p-1.5 text-slate-300 hover:bg-white/10 cursor-pointer"
+                        title="拡大"
+                      >
+                        <ZoomIn className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-1.5 bg-[#181a20] px-2.5 py-1 rounded-md border border-white/10 text-[11px]">
+                    <span className="text-slate-400">表示</span>
                     <button
                       type="button"
-                      onClick={handleFitZoom}
-                      title="全体幅に合わせる"
-                      className="px-2 py-1 text-[10px] font-mono text-slate-400 hover:text-white cursor-pointer"
+                      onClick={() => setWaterfallWindowSec((w) => Math.max(1.2, +(w - 0.4).toFixed(1)))}
+                      className="px-1 text-slate-200 font-bold cursor-pointer"
                     >
-                      FIT
+                      -
                     </button>
+                    <span className="font-mono tabular-nums text-slate-200">{waterfallWindowSec.toFixed(1)}s</span>
                     <button
                       type="button"
-                      onClick={() => setPixelsPerSec((p) => Math.min(480, Math.round(p * 1.25)))}
-                      title="拡大"
-                      className="p-1.5 text-slate-300 hover:bg-white/10 cursor-pointer"
+                      onClick={() => setWaterfallWindowSec((w) => Math.min(6.0, +(w + 0.4).toFixed(1)))}
+                      className="px-1 text-slate-200 font-bold cursor-pointer"
                     >
-                      <ZoomIn className="w-3.5 h-3.5" />
+                      +
                     </button>
                   </div>
+                )}
+              </div>
 
-                  <div className="hidden sm:flex items-center bg-[#181a20] rounded-md border border-white/10 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setRowHeight((h) => Math.max(8, h - 2))}
-                      title="鍵盤幅を狭く"
-                      className="px-2 py-1 text-[11px] font-bold text-slate-300 hover:bg-white/10 cursor-pointer"
-                    >
-                      縦-
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRowHeight((h) => Math.min(26, h + 2))}
-                      title="鍵盤幅を広く"
-                      className="px-2 py-1 text-[11px] font-bold text-slate-300 hover:bg-white/10 cursor-pointer"
-                    >
-                      縦+
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <div className="flex items-center gap-1.5 bg-[#181a20] px-2.5 py-1 rounded-md border border-white/10 text-[11px]">
-                  <span className="text-slate-400">表示秒数</span>
+              {/* Row 3: File & Cache Actions (single place, zero duplicates) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setWaterfallWindowSec((w) => Math.max(1.2, +(w - 0.4).toFixed(1)))}
-                    className="px-1.5 text-slate-200 hover:text-emerald-400 font-bold cursor-pointer"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 cursor-pointer"
                   >
-                    -
+                    <FileUp className="w-3.5 h-3.5" />
+                    <span>別のMIDI</span>
                   </button>
-                  <span className="font-mono tabular-nums text-slate-200">{waterfallWindowSec.toFixed(1)}s</span>
                   <button
                     type="button"
-                    onClick={() => setWaterfallWindowSec((w) => Math.min(6.0, +(w + 0.4).toFixed(1)))}
-                    className="px-1.5 text-slate-200 hover:text-emerald-400 font-bold cursor-pointer"
+                    onClick={() =>
+                      handleLoadDemo(midiData.fileName.includes('Nocturne') ? 'ballad' : 'prelude')
+                    }
+                    className="px-2.5 py-1.5 rounded-lg bg-[#181a20] hover:bg-slate-800 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer"
                   >
-                    +
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{midiData.fileName.includes('Nocturne') ? 'Jazzデモ' : 'Nocturneデモ'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadCurrent}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#181a20] hover:bg-slate-800 border border-white/10 text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>.mid保存</span>
                   </button>
                 </div>
-              )}
 
-              <button
-                type="button"
-                onClick={() => setIsZenMode(true)}
-                title="全画面でノート・鍵盤・楽譜だけで楽しむ"
-                className="px-2.5 py-1.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 hover:text-emerald-200 cursor-pointer flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap"
-              >
-                <Maximize2 className="w-3 h-3" />
-                <span>全画面</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDownloadCurrent}
-                title="現在のMIDIをダウンロード (.mid)"
-                className="px-2 py-1.5 rounded-md bg-[#181a20] hover:bg-slate-800 border border-white/10 text-slate-300 hover:text-white cursor-pointer flex items-center gap-1 text-[11px] font-bold"
-              >
-                <Download className="w-3 h-3" />
-                <span className="hidden xl:inline">.mid</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  handleLoadDemo(midiData.fileName.includes('Nocturne') ? 'ballad' : 'prelude')
-                }
-                title={
-                  midiData.fileName.includes('Nocturne')
-                    ? 'デモ切替: Midnight Tokyo Drive (J-Pop Jazz)'
-                    : 'デモ切替: Nocturne in D Minor'
-                }
-                className="px-2 py-1.5 rounded-md bg-[#181a20] hover:bg-slate-800 border border-white/10 text-slate-300 hover:text-white cursor-pointer flex items-center gap-1 text-[11px] font-bold"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span className="hidden xl:inline">
-                  {midiData.fileName.includes('Nocturne') ? 'J-Pop Jazzデモ' : 'Nocturneデモ'}
-                </span>
-              </button>
+                {isPreloadingCache || isAudioLoading ? (
+                  <span className="inline-flex items-center gap-1 text-amber-400 font-bold tabular-nums">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>音源保存中 {sampleLoadPercent}%</span>
+                  </span>
+                ) : cacheStats && cacheStats.count >= 25 ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-400 font-bold tabular-nums">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>音源保存済 ({formatCacheSize(cacheStats.totalBytes)})</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handlePreloadCache}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#181a20] border border-white/10 text-slate-200 hover:text-emerald-300 font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <HardDrive className="w-3.5 h-3.5" />
+                    <span>オフライン音源保存</span>
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* 3. FULL-SONG TIMELINE SCRUBBER */}
-          <div className="bg-[#181b21] px-3 sm:px-4 py-1.5 border-b border-black/60 flex items-center gap-3">
+          {/* 2. FULL-SONG TIMELINE SCRUBBER */}
+          <div className="bg-[#181b21] px-3 sm:px-4 py-1.5 border-b border-black/60 flex items-center gap-2.5">
+            <span className="text-[11px] font-bold text-slate-300 truncate max-w-[140px] sm:max-w-[220px] shrink-0">
+              {getDisplayTrackTitle(midiData.fileName)}
+            </span>
             <input
               ref={timelineInputRef}
               type="range"
@@ -2312,7 +2569,7 @@ const MidiPianoPlayer: React.FC = () => {
             />
           </div>
 
-          {/* 4. GARAGEBAND PIANO ROLL OR WATERFALL CANVAS */}
+          {/* 3. PIANO ROLL OR WATERFALL CANVAS */}
           <div className="flex flex-col select-none">
             {viewMode === 'roll' && (
               <div className="flex h-[26px] border-b border-black/60 bg-[#20232a]">
@@ -2323,18 +2580,16 @@ const MidiPianoPlayer: React.FC = () => {
                   ref={rulerCanvasRef}
                   onPointerDown={handleRulerPointerDown}
                   className="flex-1 h-full cursor-ew-resize touch-none block"
-                  title="クリックまたはドラッグで再生位置を移動"
                 />
               </div>
             )}
 
-            <div className="flex h-[290px] sm:h-[360px] lg:h-[420px] relative overflow-hidden">
+            <div className="flex h-[300px] sm:h-[380px] lg:h-[440px] relative overflow-hidden">
               {viewMode === 'roll' && (
                 <canvas
                   ref={leftKeysCanvasRef}
                   onPointerDown={handleLeftKeysPointerDown}
                   className="w-11 sm:w-[54px] h-full shrink-0 border-r border-black/70 cursor-pointer touch-none block"
-                  title="鍵盤をクリック・ドラッグしてグランドピアノを試奏"
                 />
               )}
               <canvas
@@ -2345,46 +2600,29 @@ const MidiPianoPlayer: React.FC = () => {
             </div>
           </div>
 
-          {/* 5. INTERACTIVE BOTTOM GRAND PIANO KEYBOARD */}
+          {/* 4. INTERACTIVE BOTTOM KEYBOARD */}
           <div className="border-t-2 border-black bg-[#0d0f14] p-1 sm:p-1.5">
             <canvas
               ref={bottomKeysCanvasRef}
               onPointerDown={handleBottomKeyboardPointerDown}
               className="w-full h-[68px] sm:h-[88px] rounded-b-lg cursor-pointer touch-none block"
-              title="クリックまたはスワイプしてグランドピアノを直接演奏できます"
             />
           </div>
 
-          {/* Subtle footer hint strip + offline cache status */}
-          <div className="bg-[#16181e] px-3 sm:px-4 py-1.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-            <span>
-              Spaceで再生/一時停止 · バックグラウンド再生/ロック画面操作対応 · 鍵盤クリックで試奏
-            </span>
-            <div className="flex items-center gap-3">
-              {isPreloadingCache || isAudioLoading ? (
-                <span className="inline-flex items-center gap-1 text-amber-400 font-bold tabular-nums">
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  <span>保存中 {sampleLoadPercent}%</span>
-                </span>
-              ) : cacheStats && cacheStats.count >= 25 ? (
-                <span className="inline-flex items-center gap-1 text-emerald-400 font-bold tabular-nums">
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>音源キャッシュ済 ({formatCacheSize(cacheStats.totalBytes)})</span>
-                </span>
+          {/* Minimal 1-line bottom strip */}
+          <div className="bg-[#16181e] px-3 sm:px-4 py-1.5 border-t border-white/5 flex items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
+            <span className="truncate">
+              {isPreparingBgAudio ? (
+                <span className="text-amber-300 font-bold">BG再生準備中…</span>
+              ) : bgAudioReady ? (
+                <span className="text-emerald-400 font-bold">BG再生対応</span>
               ) : (
-                <button
-                  type="button"
-                  onClick={handlePreloadCache}
-                  className="inline-flex items-center gap-1 text-slate-300 hover:text-emerald-300 font-bold cursor-pointer transition-colors"
-                >
-                  <HardDrive className="w-3 h-3" />
-                  <span>音源を保存</span>
-                </button>
+                <span>{filteredNotes.length.toLocaleString()} notes</span>
               )}
-              <span className="font-mono tabular-nums text-slate-500">
-                {midiNumberToName(noteRange.minMidi)} – {midiNumberToName(noteRange.maxMidi)} ({noteRange.maxMidi - noteRange.minMidi + 1}鍵)
-              </span>
-            </div>
+            </span>
+            <span className="font-mono text-slate-500 shrink-0">
+              {midiNumberToName(noteRange.minMidi)} – {midiNumberToName(noteRange.maxMidi)}
+            </span>
           </div>
         </div>
       )}

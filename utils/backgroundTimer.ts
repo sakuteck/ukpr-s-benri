@@ -110,8 +110,28 @@ export function getSilentWavDataUrl(): string {
   return cachedSilentWavUrl;
 }
 
+/**
+ * Tells iOS Safari (16.4+) that this app is a media player so audio continues
+ * playing in the background, when locked, and even when the ring/silent switch is on.
+ */
+export function setAudioSessionPlayback(): void {
+  if (typeof navigator === 'undefined') return;
+  try {
+    const nav = navigator as unknown as { audioSession?: { type: string } };
+    if (nav.audioSession && nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {
+    // Unsupported browser
+  }
+}
+
 export class BackgroundMediaKeepAlive {
   private audioEl: HTMLAudioElement | null = null;
+
+  public getElement(): HTMLAudioElement | null {
+    return this.ensureElement();
+  }
 
   private ensureElement(): HTMLAudioElement | null {
     if (typeof window === 'undefined') return null;
@@ -122,7 +142,6 @@ export class BackgroundMediaKeepAlive {
       el.preload = 'auto';
       el.setAttribute('playsinline', 'true');
       el.setAttribute('webkit-playsinline', 'true');
-      // Keep audible channel active for OS media session (content itself is pure silence)
       el.volume = 1.0;
       el.muted = false;
       this.audioEl = el;
@@ -131,6 +150,7 @@ export class BackgroundMediaKeepAlive {
   }
 
   public async activate(): Promise<void> {
+    setAudioSessionPlayback();
     const el = this.ensureElement();
     if (!el) return;
     try {

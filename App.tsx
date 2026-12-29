@@ -320,7 +320,7 @@ const Home: React.FC<{ onSelectTool: (tool: ToolType) => void }> = ({ onSelectTo
 };
 
 const NAV_DESCRIPTIONS: Record<string, string> = {
-  [ToolType.RADIUS_MEASURER]: '画面上に実寸1cmと基準弧（10cm・75cm等）を表示。目視での絞り込みと手動の数値微調整で曲率半径(R)を測定。',
+  [ToolType.RADIUS_MEASURER]: '実寸1cmグリッドと基準弧で曲率半径(R)を目視測定。',
   [ToolType.GITHUB_SYNC_GENERATOR]: 'AI Studioで作ったコードを自動でGitHubに送るPythonスクリプトを生成。',
   [ToolType.CALENDAR]: '予定や日記を記録。ブラウザ保存に加え、ファイル書き出しにも対応。',
   [ToolType.TIME_MANAGER]: '時計、タイマー、ストップウォッチをひとつに。プレゼンや勉強に最適。',
@@ -338,7 +338,7 @@ const NAV_DESCRIPTIONS: Record<string, string> = {
   [ToolType.PDF_EDITOR]: 'PDFの編集、結合、分割、OCR、セキュリティ設定など、あらゆる操作をブラウザ上で完結。',
   [ToolType.STOP_MOTION]: '複数の写真を繋げて、自分だけのストップモーションアニメーション（動画）を作成。',
   [ToolType.SEQUENCE_GENERATOR]: '数字や文字の連番画像をまとめて生成。PNG/SVG対応でZIP保存が可能。',
-  [ToolType.MIDI_PIANO]: '高品位グランドピアノ音源でMIDIを再生し、GarageBand風の正確なピアノロールと連動鍵盤で表示。',
+  [ToolType.MIDI_PIANO]: 'グランドピアノ音源でMIDI再生。楽譜・ピアノロール・鍵盤が連動。',
   [ToolType.MIDI_TO_TEXT]: 'MIDIファイルを読み込み、高精度なイベント情報を各種テキスト・CSV・JSON・YAML形式で出力・保存。',
 };
 
