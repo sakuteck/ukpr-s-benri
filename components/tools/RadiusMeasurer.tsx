@@ -530,7 +530,7 @@ const RadiusMeasurer: React.FC = () => {
       ref={fullscreenContainerRef}
       className={`animate-fade-in ${
         isFullscreen
-          ? 'fixed inset-0 z-[9999] bg-slate-50 dark:bg-slate-950 overflow-y-auto p-3 sm:p-5 flex flex-col'
+          ? 'fixed inset-0 z-[9999] bg-slate-50 dark:bg-slate-950 overflow-y-auto p-3 sm:p-5 safe-pt safe-pb safe-pl safe-pr flex flex-col'
           : 'space-y-5'
       }`}
     >

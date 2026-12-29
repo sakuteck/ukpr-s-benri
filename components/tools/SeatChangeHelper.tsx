@@ -842,15 +842,24 @@ const SeatChangeHelper: React.FC = () => {
             LOCK SELECTION MODAL
             ======================================================== */}
         {modalOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in font-kiwi">
-            <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[85dvh] border border-slate-200 dark:border-slate-700">
+          <div
+            className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-sm animate-fade-in font-kiwi"
+            onClick={() => setModalOpen(false)}
+          >
+            <div
+              className="bg-white dark:bg-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full sm:max-w-md overflow-hidden flex flex-col max-h-[85dvh] border border-slate-200 dark:border-slate-700 animate-slide-up-sheet sm:animate-scale-up safe-pb"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-slate-50 dark:bg-slate-900/60 shrink-0">
+                <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600" />
+              </div>
               <div className="p-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center bg-slate-50 dark:bg-slate-900/60">
                 <h3 className="font-bold text-slate-800 dark:text-slate-100 tabular-nums">
                   座席 No.{selectedSeatIndex !== null ? selectedSeatIndex + 1 : ''} の固定設定
                 </h3>
                 <button
                   onClick={() => setModalOpen(false)}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-2 rounded-lg"
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl cursor-pointer"
                   aria-label="閉じる"
                 >
                   <X size={18} />
@@ -927,9 +936,9 @@ const SeatChangeHelper: React.FC = () => {
             ======================================================== */}
         {viewMode === 'presentation' &&
           ReactDOM.createPortal(
-            <div className="fixed inset-0 z-[99999] bg-[#161412] flex flex-col h-[100dvh] max-h-[100dvh] w-screen max-w-full overflow-hidden font-kiwi select-none">
+            <div className="fixed inset-0 z-[99999] bg-[#161412] flex flex-col h-[100dvh] max-h-[100dvh] w-full max-w-full overflow-hidden font-kiwi select-none safe-pb safe-pl safe-pr">
               {/* Top Presentation Navbar */}
-              <header className="min-h-[3.5rem] py-1.5 bg-stone-900/95 border-b border-stone-800 text-stone-200 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 md:px-6 shrink-0 shadow-lg z-20">
+              <header className="min-h-[3.5rem] py-1.5 safe-pt bg-stone-900/95 border-b border-stone-800 text-stone-200 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 md:px-6 shrink-0 shadow-lg z-20">
                 <div className="flex flex-wrap items-center gap-2 sm:gap-3 md:gap-6">
                   <h1 className="text-sm sm:text-base md:text-lg font-black tracking-wider text-amber-300 flex items-center gap-1.5 sm:gap-2 shrink-0">
                     <School size={19} className="text-amber-400 shrink-0" />

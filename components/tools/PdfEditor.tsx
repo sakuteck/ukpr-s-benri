@@ -861,20 +861,22 @@ const PdfEditor: React.FC = () => {
                         <img src={page.thumbnail} alt={`Page ${i+1}`} className="w-full h-auto rounded-lg shadow-sm mb-2" />
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-bold text-slate-600 dark:text-slate-300 tabular-nums">{i + 1} ページ</span>
-                          <div className="flex gap-1.5 opacity-90 group-hover:opacity-100 transition-opacity">
+                          <div className="flex gap-1.5 opacity-95 group-hover:opacity-100 transition-opacity">
                             <button 
                               onClick={() => rotatePage(i)} 
-                              className="p-1.5 bg-white dark:bg-slate-900 rounded-lg shadow-sm text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 border border-slate-200 dark:border-slate-700 transition-all"
+                              className="min-w-[36px] min-h-[36px] flex items-center justify-center bg-white dark:bg-slate-900 rounded-lg shadow-sm text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
                               title="右に90度回転"
+                              aria-label={`${i + 1}ページ目を右に90度回転`}
                             >
-                              <RotateCw size={14} />
+                              <RotateCw size={15} />
                             </button>
                             <button 
                               onClick={() => deletePage(i)} 
-                              className="p-1.5 bg-white dark:bg-slate-900 rounded-lg shadow-sm text-slate-500 dark:text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 transition-all"
+                              className="min-w-[36px] min-h-[36px] flex items-center justify-center bg-white dark:bg-slate-900 rounded-lg shadow-sm text-slate-500 dark:text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
                               title="このページを削除"
+                              aria-label={`${i + 1}ページ目を削除`}
                             >
-                              <Trash2 size={14} />
+                              <Trash2 size={15} />
                             </button>
                           </div>
                         </div>

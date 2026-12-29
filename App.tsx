@@ -40,12 +40,15 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const root = document.documentElement;
+    const themeMeta = document.getElementById('theme-color-meta') as HTMLMetaElement | null;
     if (isDarkMode) {
       root.classList.add('dark');
       localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+      if (themeMeta) themeMeta.setAttribute('content', '#0f172a');
     } else {
       root.classList.remove('dark');
       localStorage.setItem(THEME_STORAGE_KEY, 'light');
+      if (themeMeta) themeMeta.setAttribute('content', '#f8fafc');
     }
   }, [isDarkMode]);
 
@@ -216,24 +219,24 @@ const Home: React.FC<{ onSelectTool: (tool: ToolType) => void }> = ({ onSelectTo
         </p>
       </div>
 
-      {/* Search and Category Filter */}
-      <div className="flex flex-col md:flex-row gap-3 mb-8 items-stretch md:items-center justify-between sticky top-13 z-20 py-2.5 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur-md -mx-3 px-3 sm:-mx-5 sm:px-5">
+      {/* Search and Category Filter (sticky on desktop/tablet only to keep mobile chrome compact) */}
+      <div className="flex flex-col md:flex-row gap-3 mb-6 sm:mb-8 items-stretch md:items-center justify-between md:sticky md:top-13 z-20 py-2 sm:py-2.5 bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-md md:-mx-5 md:px-5">
         <div className="relative w-full md:w-80">
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <input
-            type="text"
+            type="search"
             placeholder="ツール名や機能で検索..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs rounded-xl py-2.5 pl-10 pr-9 text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:focus:border-indigo-400 outline-none transition-all placeholder:text-slate-400"
+            className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs rounded-xl py-2.5 pl-10 pr-11 text-base md:text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:focus:border-indigo-400 outline-none transition-all placeholder:text-slate-400"
           />
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
               aria-label="検索をクリア"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           )}
         </div>
@@ -243,7 +246,7 @@ const Home: React.FC<{ onSelectTool: (tool: ToolType) => void }> = ({ onSelectTo
             <button
               key={cat}
               onClick={() => setActiveCategory(cat)}
-              className={`min-h-[38px] px-3.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+              className={`min-h-[40px] px-3.5 sm:px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 activeCategory === cat
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'

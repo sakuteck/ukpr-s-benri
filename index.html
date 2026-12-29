@@ -3,14 +3,24 @@
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="google-site-verification" content="k9_Js63Gy8uN3bu9hBcDrjPnLfXe3sdSp7OnSE-TEEI" />
+    <meta name="theme-color" content="#f8fafc" id="theme-color-meta" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="UKPR便利" />
+    <meta name="format-detection" content="telephone=no" />
     <title>UKPR-S Benri Tools</title>
-    <meta name="description" content="A collection of beautiful, user-friendly utility tools including a Microwave Time Converter and Google Drive Link Generator." />
+    <meta name="description" content="日々の「ちょっと面倒」を解決する、PCでもスマホでも使いやすいシンプルツール集。" />
     <meta property="og:title" content="UKPR-S Benri Tools" />
-    <meta property="og:description" content="A collection of beautiful, user-friendly utility tools including a Microwave Time Converter and Google Drive Link Generator." />
-    <!-- Favicon (Data URI SVG) -->
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'><rect x='4' y='4' width='16' height='16' rx='4' transform='rotate(-10 12 12)' fill='%23c7d2fe'/><rect x='4' y='4' width='16' height='16' rx='4' transform='rotate(10 12 12)' fill='%234f46e5'/><path d='M12 8L13.5 11L16.5 12L13.5 13L12 16L10.5 13L7.5 12L10.5 11L12 8Z' fill='%23fbbf24'/></svg>">
+    <meta property="og:description" content="日々の「ちょっと面倒」を解決する、PCでもスマホでも使いやすいシンプルツール集。" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+    <!-- Icons -->
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
@@ -29,15 +39,56 @@
     <link href="https://fonts.googleapis.com/css2?family=Kiwi+Maru:wght@300;400;500&family=Yomogi&family=Zen+Maru+Gothic:wght@400;500;700&display=swap" rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
     <style>
+      :root {
+        --sat: env(safe-area-inset-top, 0px);
+        --sab: env(safe-area-inset-bottom, 0px);
+        --sal: env(safe-area-inset-left, 0px);
+        --sar: env(safe-area-inset-right, 0px);
+      }
+      html {
+        overscroll-behavior-y: contain;
+        -webkit-text-size-adjust: 100%;
+      }
       body {
         font-family: 'Zen Maru Gothic', sans-serif;
         background-color: #f8fafc;
         color: #1e293b;
         transition: background-color 0.2s ease, color 0.2s ease;
+        -webkit-tap-highlight-color: transparent;
+        overscroll-behavior-y: contain;
       }
       html.dark body {
         background-color: #0f172a;
         color: #f1f5f9;
+      }
+      button, a, select, input, textarea, [role="button"] {
+        touch-action: manipulation;
+      }
+      @media (max-width: 767px) {
+        input[type="text"],
+        input[type="search"],
+        input[type="number"],
+        input[type="email"],
+        input[type="url"],
+        input[type="password"],
+        input[type="date"],
+        input[type="time"],
+        select,
+        textarea {
+          font-size: 16px !important;
+        }
+      }
+      .safe-pt {
+        padding-top: env(safe-area-inset-top, 0px);
+      }
+      .safe-pb {
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+      .safe-pl {
+        padding-left: env(safe-area-inset-left, 0px);
+      }
+      .safe-pr {
+        padding-right: env(safe-area-inset-right, 0px);
       }
       .font-kiwi {
         font-family: 'Kiwi Maru', serif;
@@ -73,7 +124,28 @@
       html.dark ::-webkit-scrollbar-thumb:hover {
         background: #475569;
       }
-      
+      /* Subtle Animations */
+      @keyframes fadeIn {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+      @keyframes scaleUp {
+        from { opacity: 0; transform: scale(0.96); }
+        to { opacity: 1; transform: scale(1); }
+      }
+      @keyframes slideUpSheet {
+        from { transform: translateY(100%); }
+        to { transform: translateY(0); }
+      }
+      .animate-fade-in {
+        animation: fadeIn 0.2s ease-out both;
+      }
+      .animate-scale-up {
+        animation: scaleUp 0.18s cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      .animate-slide-up-sheet {
+        animation: slideUpSheet 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
       /* Flip Card Animation Classes */
       .perspective-1000 {
         perspective: 1000px;
@@ -89,7 +161,8 @@
       }
       /* Presentation mode full hide */
       body.presentation-mode aside,
-      body.presentation-mode header {
+      body.presentation-mode header,
+      body.presentation-mode nav[aria-label="モバイルナビゲーション"] {
         display: none !important;
       }
       body.presentation-mode {

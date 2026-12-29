@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { ToolType, ToolCategory } from '../../types';
+import PWAInstallButton from './PWAInstallButton';
+import OfflineIndicator from './OfflineIndicator';
 
 export interface TabInfo {
   id: string;
@@ -516,13 +518,15 @@ const Layout: React.FC<LayoutProps> = ({
   };
 
   const draggingTabObj = draggingTabId ? tabs.find(t => t.id === draggingTabId) : null;
+  const activeTabObj = tabs.find(t => t.id === activeTabId) || tabs[0];
+  const activeTabDef = NAV_ITEMS.find(i => i.id === activeTabObj?.tool);
 
   return (
-    <div className="min-h-screen text-slate-800 dark:text-slate-100 font-sans print:bg-white print:text-black print:block relative overflow-x-hidden bg-slate-50 dark:bg-slate-950 transition-colors duration-200">
+    <div className="min-h-[100dvh] text-slate-800 dark:text-slate-100 font-sans print:bg-white print:text-black print:block relative overflow-x-hidden bg-slate-50 dark:bg-slate-950 transition-colors duration-200">
       {/* Sidebar / Mobile Slide-over Drawer */}
       <aside
         className={`
-          fixed top-0 left-0 z-50 h-[100dvh] transition-all duration-300 ease-in-out print:hidden
+          fixed top-0 left-0 z-50 h-[100dvh] transition-all duration-300 ease-in-out print:hidden safe-pt safe-pb safe-pl
           bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-lg md:shadow-none flex flex-col
           ${isMobile ? (isSidebarOpen ? 'translate-x-0 w-72 max-w-[85vw]' : '-translate-x-full w-72 max-w-[85vw]') : (isSidebarOpen ? 'w-64' : 'w-20')}
         `}
@@ -660,6 +664,17 @@ const Layout: React.FC<LayoutProps> = ({
             </div>
           )}
         </nav>
+
+        {/* Sidebar Footer: PWA Install CTA */}
+        <div className="p-2.5 border-t border-slate-100 dark:border-slate-800 shrink-0 empty:hidden">
+          <PWAInstallButton
+            variant="sidebar"
+            collapsed={!isSidebarOpen && !isMobile}
+            onAction={() => {
+              if (isMobile) setIsSidebarOpen(false);
+            }}
+          />
+        </div>
       </aside>
 
       {/* Mobile Backdrop */}
@@ -672,168 +687,227 @@ const Layout: React.FC<LayoutProps> = ({
 
       {/* Main Content Shell */}
       <div
-        className={`flex-1 flex flex-col min-h-screen transition-all duration-300 relative z-10 print:ml-0 print:w-full ${
+        className={`flex-1 flex flex-col min-h-[100dvh] transition-all duration-300 relative z-10 print:ml-0 print:w-full ${
           !isMobile ? (isSidebarOpen ? 'ml-64' : 'ml-20') : ''
         }`}
       >
-        {/* Top Sticky Header with Auto-Scaling Tabs & Dark Mode Toggle Switch */}
-        <header className="bg-slate-100/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 flex items-end pt-2 px-2 sm:px-4 sticky top-0 z-30 print:hidden w-full shrink-0 gap-1.5">
-          {isMobile && (
-            <button
-              onClick={toggleSidebar}
-              aria-label="メニューを開く"
-              className="mb-1 min-w-[42px] min-h-[42px] rounded-xl bg-white/80 dark:bg-slate-800 hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 transition-colors shrink-0 flex items-center justify-center cursor-pointer"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="3" x2="21" y1="6" y2="6"/><line x1="3" x2="21" y1="12" y2="12"/><line x1="3" x2="21" y1="18" y2="18"/></svg>
-            </button>
-          )}
+        {/* Top Sticky Header: compact app bar on mobile, full auto-scaling tab bar on tablet/desktop */}
+        <header className="bg-slate-100/92 dark:bg-slate-900/92 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800 sticky top-0 z-30 print:hidden w-full shrink-0 safe-pt safe-pl safe-pr">
+          {/* Mobile Compact Top Bar (<= 48px + safe-area top) */}
+          {isMobile ? (
+            <div className="h-12 flex items-center justify-between px-2 gap-1.5">
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                aria-label="メニューを開く"
+                className="min-w-[40px] min-h-[40px] rounded-xl text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-800 active:bg-slate-200/70 dark:active:bg-slate-700 transition-colors shrink-0 flex items-center justify-center cursor-pointer"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="3" x2="21" y1="6" y2="6"/><line x1="3" x2="21" y1="12" y2="12"/><line x1="3" x2="21" y1="18" y2="18"/></svg>
+              </button>
 
-          {/* Auto-scaling Tabs Bar */}
-          <div
-            ref={tabsContainerRef}
-            className="flex-1 flex items-end gap-1 w-full min-w-0 overflow-hidden pb-0 h-11"
-          >
-            {tabs.map((tab) => renderTab(tab))}
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (tabs.length > 1) {
+                    setIsTabMenuOpen(true);
+                  } else {
+                    onSelectTool(ToolType.HOME);
+                  }
+                }}
+                className="flex-1 min-w-0 min-h-[40px] flex items-center justify-center gap-2 px-2 rounded-xl active:bg-slate-200/60 dark:active:bg-slate-800 transition-colors cursor-pointer"
+                aria-label={tabs.length > 1 ? '開いているタブ一覧を表示' : 'ホーム'}
+              >
+                {activeTool === ToolType.HOME ? (
+                  <>
+                    <BrandIcon size={22} className="shrink-0" />
+                    <span className="font-black text-slate-800 dark:text-slate-100 text-sm tracking-tight truncate">
+                      UKPR-S便利ツール
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className={`shrink-0 ${activeTabDef?.color || 'text-indigo-600'}`}>
+                      {activeTabDef?.icon}
+                    </span>
+                    <span className="font-extrabold text-slate-800 dark:text-slate-100 text-sm tracking-tight truncate">
+                      {activeTabObj?.label}
+                    </span>
+                    {tabs.length > 1 && (
+                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-slate-400 shrink-0"><path d="m6 9 6 6 6-6"/></svg>
+                    )}
+                  </>
+                )}
+              </button>
 
-          {/* Right Header Controls: Tab Overview Menu + Dark Mode Toggle Switch */}
-          <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5 shrink-0 z-20">
-            {/* Quick Tab Menu Dropdown */}
-            {tabs.length > 1 && (
-              <div className="relative shrink-0" ref={tabMenuRef}>
+              <div className="flex items-center gap-1 shrink-0">
+                <PWAInstallButton variant="compact" />
                 <button
-                  onClick={() => setIsTabMenuOpen(!isTabMenuOpen)}
-                  title={`開いているタブ一覧 (${tabs.length}個)`}
-                  className={`min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                    isTabMenuOpen
-                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                  type="button"
+                  onClick={() => onSelectTool(ToolType.HOME)}
+                  aria-label="ホームに戻る"
+                  className={`min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                    activeTool === ToolType.HOME
+                      ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/60'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-white/80 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                  <span className="font-mono text-[11px] font-black tabular-nums">{tabs.length}</span>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
                 </button>
+              </div>
+            </div>
+          ) : (
+            /* Tablet & Desktop Tabbed Header */
+            <div className="flex items-end pt-2 px-3 sm:px-4 gap-1.5">
+              {/* Auto-scaling Tabs Bar */}
+              <div
+                ref={tabsContainerRef}
+                className="flex-1 flex items-end gap-1 w-full min-w-0 overflow-hidden pb-0 h-11"
+              >
+                {tabs.map((tab) => renderTab(tab))}
+              </div>
 
-                {isTabMenuOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-72 max-w-[88vw] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 p-2 z-[9999] animate-scale-up">
-                    <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-slate-100 dark:border-slate-800 mb-1.5">
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-indigo-600 dark:text-indigo-400"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-                        開いているタブ ({tabs.length})
-                      </span>
-                      {tabs.length > 2 && onCloseOtherTabs && (
-                        <button
-                          onClick={() => {
-                            onCloseOtherTabs(activeTabId);
-                            setIsTabMenuOpen(false);
-                          }}
-                          className="text-[11px] text-indigo-600 dark:text-indigo-400 font-bold hover:underline cursor-pointer"
-                        >
-                          他を閉じる
-                        </button>
-                      )}
-                    </div>
+              {/* Right Header Controls: Tab Overview Menu + Install + Dark Mode Toggle Switch */}
+              <div className="flex items-center gap-1.5 sm:gap-2 mb-1.5 shrink-0 z-20">
+                <PWAInstallButton variant="compact" />
 
-                    <div className="max-h-60 overflow-y-auto space-y-0.5 no-scrollbar py-1">
-                      {tabs.map((t) => {
-                        const def = NAV_ITEMS.find(i => i.id === t.tool);
-                        const isCurrent = t.id === activeTabId;
-                        return (
-                          <div
-                            key={t.id}
-                            onClick={() => {
-                              onSwitchTab(t.id);
-                              setIsTabMenuOpen(false);
-                            }}
-                            className={`flex items-center justify-between px-2.5 py-2 rounded-xl text-xs cursor-pointer transition-colors ${
-                              isCurrent
-                                ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 font-bold'
-                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0 flex-1 truncate">
-                              <span className={`shrink-0 ${def?.color || 'text-slate-400'}`}>{def?.icon}</span>
-                              <span className="truncate">{t.label}</span>
-                            </div>
-                            {t.id !== 'home' && (
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onCloseTab(t.id);
+                {/* Quick Tab Menu Dropdown */}
+                {tabs.length > 1 && (
+                  <div className="relative shrink-0" ref={tabMenuRef}>
+                    <button
+                      onClick={() => setIsTabMenuOpen(!isTabMenuOpen)}
+                      title={`開いているタブ一覧 (${tabs.length}個)`}
+                      className={`min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                        isTabMenuOpen
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                      <span className="font-mono text-[11px] font-black tabular-nums">{tabs.length}</span>
+                    </button>
+
+                    {isTabMenuOpen && (
+                      <div className="absolute right-0 top-full mt-2 w-72 max-w-[88vw] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 p-2 z-[9999] animate-scale-up">
+                        <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-slate-100 dark:border-slate-800 mb-1.5">
+                          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-indigo-600 dark:text-indigo-400"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                            開いているタブ ({tabs.length})
+                          </span>
+                          {tabs.length > 2 && onCloseOtherTabs && (
+                            <button
+                              onClick={() => {
+                                onCloseOtherTabs(activeTabId);
+                                setIsTabMenuOpen(false);
+                              }}
+                              className="text-[11px] text-indigo-600 dark:text-indigo-400 font-bold hover:underline cursor-pointer"
+                            >
+                              他を閉じる
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="max-h-60 overflow-y-auto space-y-0.5 no-scrollbar py-1">
+                          {tabs.map((t) => {
+                            const def = NAV_ITEMS.find(i => i.id === t.tool);
+                            const isCurrent = t.id === activeTabId;
+                            return (
+                              <div
+                                key={t.id}
+                                onClick={() => {
+                                  onSwitchTab(t.id);
+                                  setIsTabMenuOpen(false);
                                 }}
-                                className="p-1 text-slate-400 hover:text-red-500 rounded transition-colors ml-1 cursor-pointer"
-                                title="タブを閉じる"
+                                className={`flex items-center justify-between px-2.5 py-2 rounded-xl text-xs cursor-pointer transition-colors ${
+                                  isCurrent
+                                    ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 font-bold'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                }`}
                               >
-                                <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                                <div className="flex items-center gap-2 min-w-0 flex-1 truncate">
+                                  <span className={`shrink-0 ${def?.color || 'text-slate-400'}`}>{def?.icon}</span>
+                                  <span className="truncate">{t.label}</span>
+                                </div>
+                                {t.id !== 'home' && (
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onCloseTab(t.id);
+                                    }}
+                                    className="p-1 text-slate-400 hover:text-red-500 rounded transition-colors ml-1 cursor-pointer"
+                                    title="タブを閉じる"
+                                  >
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
 
-                    {onCloseAllTabs && (
-                      <div className="pt-2 mt-1 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-                        <button
-                          onClick={() => {
-                            onCloseAllTabs();
-                            setIsTabMenuOpen(false);
-                          }}
-                          className="text-xs text-red-500 hover:text-red-600 dark:hover:text-red-400 font-bold px-2.5 py-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
-                        >
-                          すべて閉じる (ホームに戻る)
-                        </button>
+                        {onCloseAllTabs && (
+                          <div className="pt-2 mt-1 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+                            <button
+                              onClick={() => {
+                                onCloseAllTabs();
+                                setIsTabMenuOpen(false);
+                              }}
+                              className="text-xs text-red-500 hover:text-red-600 dark:hover:text-red-400 font-bold px-2.5 py-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                            >
+                              すべて閉じる (ホームに戻る)
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
                 )}
+
+                {/* Header Dark Mode Toggle Switch */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isDarkMode}
+                  aria-label={isDarkMode ? 'ライトモードに切り替え' : 'ダークモードに切り替え'}
+                  title={isDarkMode ? 'ライトモードに切り替え' : 'ダークモードに切り替え'}
+                  onClick={onToggleDarkMode}
+                  className="min-h-[36px] px-2 sm:px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-indigo-300 dark:hover:border-indigo-500 transition-all flex items-center gap-1.5 cursor-pointer shrink-0 shadow-2xs"
+                >
+                  {/* Sun / Moon Icon */}
+                  <span className="text-amber-500 dark:text-indigo-400 flex items-center justify-center">
+                    {isDarkMode ? (
+                      <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                    ) : (
+                      <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+                    )}
+                  </span>
+
+                  {/* Visual Switch Track */}
+                  <span
+                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                      isDarkMode ? 'bg-indigo-600' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                        isDarkMode ? 'translate-x-4.5' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
+                </button>
               </div>
-            )}
-
-            {/* Header Dark Mode Toggle Switch */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isDarkMode}
-              aria-label={isDarkMode ? 'ライトモードに切り替え' : 'ダークモードに切り替え'}
-              title={isDarkMode ? 'ライトモードに切り替え' : 'ダークモードに切り替え'}
-              onClick={onToggleDarkMode}
-              className="min-h-[36px] px-2 sm:px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-indigo-300 dark:hover:border-indigo-500 transition-all flex items-center gap-1.5 cursor-pointer shrink-0 shadow-2xs"
-            >
-              {/* Sun / Moon Icon */}
-              <span className="text-amber-500 dark:text-indigo-400 flex items-center justify-center">
-                {isDarkMode ? (
-                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-                ) : (
-                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
-                )}
-              </span>
-
-              {/* Visual Switch Track */}
-              <span
-                className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                  isDarkMode ? 'bg-indigo-600' : 'bg-slate-300'
-                }`}
-              >
-                <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
-                    isDarkMode ? 'translate-x-4.5' : 'translate-x-1'
-                  }`}
-                />
-              </span>
-            </button>
-          </div>
+            </div>
+          )}
         </header>
 
-        {draggingTabObj && dragState && createPortal(renderTab(draggingTabObj, true), document.body)}
+        {!isMobile && draggingTabObj && dragState && createPortal(renderTab(draggingTabObj, true), document.body)}
 
-        <main className="flex-grow bg-slate-50 dark:bg-slate-950 print:bg-white relative min-h-[calc(100dvh-3.5rem)] transition-colors duration-200">
+        <main className="flex-grow bg-slate-50 dark:bg-slate-950 print:bg-white relative min-h-[calc(100dvh-3.5rem)] transition-colors duration-200 safe-pl safe-pr">
           <div className="p-3 sm:p-5 md:p-6 lg:p-8 max-w-7xl mx-auto w-full print:p-0 print:max-w-none min-w-0">
             {children}
           </div>
         </main>
 
-        <footer className="py-5 px-4 bg-slate-50 dark:bg-slate-950 text-center text-slate-400 dark:text-slate-500 text-xs print:hidden font-sans border-t border-slate-200 dark:border-slate-800/80 transition-colors">
+        <footer className="pt-5 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-5 px-4 bg-slate-50 dark:bg-slate-950 text-center text-slate-400 dark:text-slate-500 text-xs print:hidden font-sans border-t border-slate-200 dark:border-slate-800/80 transition-colors">
           <p className="text-[11px] text-slate-400/90 dark:text-slate-500">
             © 2026{' '}
             <a
@@ -862,17 +936,204 @@ const Layout: React.FC<LayoutProps> = ({
           </div>
         </footer>
 
+        {/* Mobile Bottom Navigation Bar (Thumb-zone ergonomic chrome) */}
+        {isMobile && (
+          <nav
+            aria-label="モバイルナビゲーション"
+            className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/92 dark:bg-slate-900/92 backdrop-blur-lg border-t border-slate-200/90 dark:border-slate-800 print:hidden safe-pb safe-pl safe-pr"
+          >
+            <div className="h-14 flex items-center justify-around px-1">
+              <button
+                type="button"
+                onClick={() => onSelectTool(ToolType.HOME)}
+                className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer ${
+                  activeTool === ToolType.HOME
+                    ? 'text-indigo-600 dark:text-indigo-400'
+                    : 'text-slate-500 dark:text-slate-400 active:bg-slate-100 dark:active:bg-slate-800'
+                }`}
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={activeTool === ToolType.HOME ? '2.5' : '2'} strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                <span className="text-[10px] font-bold leading-none">ホーム</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsSidebarOpen(true)}
+                className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer ${
+                  isSidebarOpen
+                    ? 'text-indigo-600 dark:text-indigo-400'
+                    : 'text-slate-500 dark:text-slate-400 active:bg-slate-100 dark:active:bg-slate-800'
+                }`}
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+                <span className="text-[10px] font-bold leading-none">ツール</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsTabMenuOpen(true)}
+                className={`relative flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer ${
+                  isTabMenuOpen
+                    ? 'text-indigo-600 dark:text-indigo-400'
+                    : 'text-slate-500 dark:text-slate-400 active:bg-slate-100 dark:active:bg-slate-800'
+                }`}
+              >
+                <div className="relative">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                  {tabs.length > 1 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-indigo-600 text-white text-[9px] font-black font-mono tabular-nums flex items-center justify-center leading-none">
+                      {tabs.length}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] font-bold leading-none">タブ</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                aria-label={isDarkMode ? 'ライトモードに切り替え' : 'ダークモードに切り替え'}
+                className="flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-slate-500 dark:text-slate-400 active:bg-slate-100 dark:active:bg-slate-800 transition-colors cursor-pointer"
+              >
+                {isDarkMode ? (
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-indigo-400"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                ) : (
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-amber-500"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+                )}
+                <span className="text-[10px] font-bold leading-none">{isDarkMode ? 'ダーク' : 'ライト'}</span>
+              </button>
+            </div>
+          </nav>
+        )}
+
+        {/* Mobile Open Tabs Bottom Sheet */}
+        {isMobile && isTabMenuOpen && createPortal(
+          <div
+            className="fixed inset-0 z-[99990] flex items-end bg-slate-950/60 backdrop-blur-sm animate-fade-in"
+            onClick={() => setIsTabMenuOpen(false)}
+          >
+            <div
+              className="w-full bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 shadow-2xl max-h-[78dvh] flex flex-col animate-slide-up-sheet safe-pb"
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-label="開いているタブ一覧"
+            >
+              <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+                <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+              </div>
+
+              <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
+                <span className="text-sm font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" className="text-indigo-600 dark:text-indigo-400"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                  開いているタブ
+                  <span className="text-xs font-mono text-slate-400 tabular-nums">({tabs.length})</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsTabMenuOpen(false)}
+                  className="min-w-[40px] min-h-[40px] rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                  aria-label="閉じる"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+
+              <div className="p-3 overflow-y-auto flex-1 space-y-1.5">
+                {tabs.map((t) => {
+                  const def = NAV_ITEMS.find(i => i.id === t.tool);
+                  const isCurrent = t.id === activeTabId;
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => {
+                        onSwitchTab(t.id);
+                        setIsTabMenuOpen(false);
+                      }}
+                      className={`min-h-[50px] flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl cursor-pointer transition-colors border ${
+                        isCurrent
+                          ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800/80 text-indigo-700 dark:text-indigo-300 font-bold'
+                          : 'bg-slate-50/70 dark:bg-slate-800/50 border-transparent text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <span className={`shrink-0 ${def?.color || 'text-slate-400'}`}>{def?.icon}</span>
+                        <span className="text-sm truncate">{t.label}</span>
+                      </div>
+                      {t.id !== 'home' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onCloseTab(t.id);
+                          }}
+                          className="min-w-[40px] min-h-[40px] rounded-xl text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                          aria-label={`${t.label}を閉じる`}
+                        >
+                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {(tabs.length > 1 && (onCloseAllTabs || onCloseOtherTabs)) && (
+                <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2 shrink-0">
+                  {tabs.length > 2 && onCloseOtherTabs && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onCloseOtherTabs(activeTabId);
+                        setIsTabMenuOpen(false);
+                      }}
+                      className="flex-1 min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+                    >
+                      他を閉じる
+                    </button>
+                  )}
+                  {onCloseAllTabs && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onCloseAllTabs();
+                        setIsTabMenuOpen(false);
+                      }}
+                      className="flex-1 min-h-[44px] rounded-xl bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 text-xs font-bold cursor-pointer"
+                    >
+                      すべて閉じる
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+
+        {/* Global Offline Indicator Toast */}
+        <OfflineIndicator />
+
         {isLicenseOpen && (
-          <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-            <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-100 dark:border-slate-800 max-w-2xl w-full overflow-hidden animate-scale-up flex flex-col max-h-[85vh]">
-              <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40 shrink-0">
-                <h3 className="font-extrabold text-slate-800 dark:text-slate-100 text-base flex items-center gap-2">
+          <div
+            className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
+            onClick={() => setIsLicenseOpen(false)}
+          >
+            <div
+              className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-100 dark:border-slate-800 max-w-2xl w-full overflow-hidden animate-slide-up-sheet sm:animate-scale-up flex flex-col max-h-[85dvh] safe-pb"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+                <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+              </div>
+              <div className="px-5 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40 shrink-0">
+                <h3 className="font-extrabold text-slate-800 dark:text-slate-100 text-sm sm:text-base flex items-center gap-2">
                   <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-indigo-600 dark:text-indigo-400"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
                   ライセンス情報・利用規約
                 </h3>
                 <button
                   onClick={() => setIsLicenseOpen(false)}
-                  className="p-2 rounded-xl hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                  className="min-w-[40px] min-h-[40px] rounded-xl hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer flex items-center justify-center"
                   aria-label="閉じる"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -880,10 +1141,10 @@ const Layout: React.FC<LayoutProps> = ({
               </div>
 
               {/* Tab Selector */}
-              <div className="flex border-b border-slate-100 dark:border-slate-800 px-6 pt-2 bg-slate-50/30 dark:bg-slate-900 shrink-0">
+              <div className="flex border-b border-slate-100 dark:border-slate-800 px-5 sm:px-6 pt-2 bg-slate-50/30 dark:bg-slate-900 shrink-0 overflow-x-auto no-scrollbar">
                 <button
                   onClick={() => setLicenseTab('app')}
-                  className={`pb-2.5 px-3 text-xs font-bold transition-all border-b-2 cursor-pointer ${
+                  className={`min-h-[40px] pb-2.5 px-3 text-xs font-bold whitespace-nowrap transition-all border-b-2 cursor-pointer ${
                     licenseTab === 'app'
                       ? 'border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400'
                       : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
@@ -893,7 +1154,7 @@ const Layout: React.FC<LayoutProps> = ({
                 </button>
                 <button
                   onClick={() => setLicenseTab('oss')}
-                  className={`pb-2.5 px-3 text-xs font-bold transition-all border-b-2 cursor-pointer ${
+                  className={`min-h-[40px] pb-2.5 px-3 text-xs font-bold whitespace-nowrap transition-all border-b-2 cursor-pointer ${
                     licenseTab === 'oss'
                       ? 'border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400'
                       : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
@@ -1029,6 +1290,11 @@ const Layout: React.FC<LayoutProps> = ({
                           copyright: 'Copyright Tesseract.js contributors. Licensed under the Apache License, Version 2.0.',
                         },
                         {
+                          name: 'vite-plugin-pwa',
+                          license: 'MIT',
+                          copyright: 'Copyright (c) 2020-present Anthony Fu and contributors.',
+                        },
+                        {
                           name: 'Google Fonts (Zen Maru Gothic / Kiwi Maru / Yomogi)',
                           license: 'SIL OFL 1.1',
                           copyright: 'Licensed under the SIL Open Font License, Version 1.1.',
@@ -1074,10 +1340,10 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
                 )}
               </div>
 
-              <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex justify-end shrink-0">
+              <div className="px-5 sm:px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex justify-end shrink-0">
                 <button
                   onClick={() => setIsLicenseOpen(false)}
-                  className="min-h-[40px] px-5 py-2 text-xs font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-xl transition-all shadow-md shadow-indigo-600/10 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 text-sm sm:text-xs font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-xl transition-all shadow-md shadow-indigo-600/10 cursor-pointer"
                 >
                   閉じる
                 </button>

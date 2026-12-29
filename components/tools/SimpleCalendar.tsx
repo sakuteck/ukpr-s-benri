@@ -228,7 +228,8 @@ const SimpleCalendar: React.FC = () => {
         <div className="bg-violet-50 dark:bg-slate-800/80 p-4 sm:p-6 flex items-center justify-between border-b border-violet-100 dark:border-slate-800">
            <button 
              onClick={handlePrevMonth}
-             className="p-2 rounded-full hover:bg-violet-200 dark:hover:bg-slate-700 text-violet-600 dark:text-violet-400 transition-colors"
+             aria-label="前の月"
+             className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-violet-200 dark:hover:bg-slate-700 text-violet-600 dark:text-violet-400 transition-colors cursor-pointer"
            >
              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
            </button>
@@ -242,7 +243,8 @@ const SimpleCalendar: React.FC = () => {
 
            <button 
              onClick={handleNextMonth}
-             className="p-2 rounded-full hover:bg-violet-200 dark:hover:bg-slate-700 text-violet-600 dark:text-violet-400 transition-colors"
+             aria-label="次の月"
+             className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-violet-200 dark:hover:bg-slate-700 text-violet-600 dark:text-violet-400 transition-colors cursor-pointer"
            >
              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
            </button>
@@ -263,16 +265,16 @@ const SimpleCalendar: React.FC = () => {
         </div>
         
         {/* Footer Actions */}
-        <div className="p-4 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800 flex flex-wrap justify-center gap-3 sm:gap-4 text-xs sm:text-sm">
+        <div className="p-3.5 sm:p-4 bg-slate-50 dark:bg-slate-950/60 border-t border-slate-100 dark:border-slate-800 flex flex-wrap justify-center gap-2.5 sm:gap-4 text-xs sm:text-sm">
            <button 
              onClick={handleExport}
-             className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-violet-50 dark:hover:bg-violet-950/40 hover:text-violet-600 dark:hover:text-violet-300 hover:border-violet-200 transition-colors"
+             className="min-h-[44px] flex items-center justify-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-violet-50 dark:hover:bg-violet-950/40 hover:text-violet-600 dark:hover:text-violet-300 hover:border-violet-200 transition-colors cursor-pointer"
            >
              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
              ファイルに保存 (.txt)
            </button>
            
-           <label className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-lg hover:bg-violet-50 dark:hover:bg-violet-950/40 hover:text-violet-600 dark:hover:text-violet-300 hover:border-violet-200 transition-colors cursor-pointer">
+           <label className="min-h-[44px] flex items-center justify-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-xl hover:bg-violet-50 dark:hover:bg-violet-950/40 hover:text-violet-600 dark:hover:text-violet-300 hover:border-violet-200 transition-colors cursor-pointer">
              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
              ファイルを読み込む
              <input 
@@ -286,16 +288,29 @@ const SimpleCalendar: React.FC = () => {
         </div>
       </div>
 
-      {/* Edit Modal */}
+      {/* Edit Modal (Bottom sheet on mobile, centered dialog on desktop) */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in">
-           <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-100 dark:border-slate-800 w-full max-w-md overflow-hidden transform transition-all scale-100">
-             <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-violet-50 dark:bg-slate-800/80">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/45 backdrop-blur-sm animate-fade-in"
+          onClick={() => setIsModalOpen(false)}
+        >
+           <div
+             className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-100 dark:border-slate-800 w-full sm:max-w-md overflow-hidden animate-slide-up-sheet sm:animate-scale-up safe-pb"
+             onClick={(e) => e.stopPropagation()}
+           >
+             <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-violet-50 dark:bg-slate-800/80">
+               <div className="w-10 h-1 rounded-full bg-violet-200 dark:bg-slate-600" />
+             </div>
+             <div className="px-4 py-3 sm:p-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-violet-50 dark:bg-slate-800/80">
                <h3 className="font-bold text-violet-800 dark:text-violet-300 tabular-nums">
                  {selectedDate} のメモ
                </h3>
-               <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
-                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+               <button
+                 onClick={() => setIsModalOpen(false)}
+                 aria-label="閉じる"
+                 className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-violet-100/70 dark:hover:bg-slate-700 cursor-pointer"
+               >
+                 <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                </button>
              </div>
              
@@ -303,7 +318,7 @@ const SimpleCalendar: React.FC = () => {
                <textarea
                  value={noteInput}
                  onChange={(e) => setNoteInput(e.target.value)}
-                 className="w-full h-40 p-3 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-violet-200 focus:border-violet-400 outline-none resize-none font-yomogi text-lg"
+                 className="w-full h-36 sm:h-40 p-3 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-violet-200 focus:border-violet-400 outline-none resize-none font-yomogi text-base sm:text-lg"
                  placeholder="ここに予定や日記を入力..."
                  autoFocus
                />
@@ -312,13 +327,13 @@ const SimpleCalendar: React.FC = () => {
              <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex justify-end gap-2">
                 <button 
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg text-sm font-bold transition-colors"
+                  className="min-h-[44px] px-4 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-xl text-sm font-bold transition-colors cursor-pointer"
                 >
                   キャンセル
                 </button>
                 <button 
                   onClick={saveNote}
-                  className="px-6 py-2 bg-violet-500 text-white hover:bg-violet-600 rounded-lg text-sm font-bold transition-colors shadow-md"
+                  className="min-h-[44px] px-6 py-2 bg-violet-500 text-white hover:bg-violet-600 rounded-xl text-sm font-bold transition-colors shadow-md cursor-pointer"
                 >
                   保存する
                 </button>
