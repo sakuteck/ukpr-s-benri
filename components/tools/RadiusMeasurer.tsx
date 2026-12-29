@@ -4,59 +4,30 @@ import {
   Maximize2,
   Minimize2,
   RotateCcw,
-  Plus,
-  Minus,
   Eye,
   EyeOff,
-  CreditCard,
-  Monitor,
-  Smartphone,
-  Bookmark,
-  Trash2,
-  Check,
   Compass,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react';
-
-type AnchorEdge = 'top' | 'bottom' | 'left' | 'right' | 'center';
-type PresetGroup = 'standard' | 'small' | 'large';
-type RefDisplayMode = 'all' | 'nearby' | 'none';
-type CalibrationMethod = 'ruler' | 'screen' | 'card' | 'coin';
-type SliderScale = 'small' | 'medium' | 'large';
-
-interface SavedMeasurement {
-  id: string;
-  radiusCm: number;
-  note: string;
-  timestamp: string;
-}
-
-const STORAGE_KEY_PX_PER_CM = 'ukprs-radius-px-per-cm';
-const STORAGE_KEY_CALIBRATED = 'ukprs-radius-is-calibrated';
-const STORAGE_KEY_SAVED = 'ukprs-radius-saved-list';
-
-const PRESET_RADII: Record<PresetGroup, number[]> = {
-  standard: [2, 5, 10, 20, 30, 50, 75, 100, 150],
-  small: [0.5, 1, 2, 3, 5, 7.5, 10, 12.5, 15],
-  large: [25, 50, 75, 100, 125, 150, 180, 200, 300],
-};
-
-const SCREEN_INCH_PRESETS = [
-  { label: '6.1" スマホ', inches: 6.1, type: 'mobile' },
-  { label: '6.7" 大型スマホ', inches: 6.7, type: 'mobile' },
-  { label: '10.9" タブレット', inches: 10.9, type: 'mobile' },
-  { label: '13.3" ノートPC', inches: 13.3, type: 'pc' },
-  { label: '14.0" ノートPC', inches: 14.0, type: 'pc' },
-  { label: '15.6" ノートPC', inches: 15.6, type: 'pc' },
-  { label: '21.5" モニター', inches: 21.5, type: 'pc' },
-  { label: '23.8" モニター', inches: 23.8, type: 'pc' },
-  { label: '24.0" モニター', inches: 24.0, type: 'pc' },
-  { label: '27.0" モニター', inches: 27.0, type: 'pc' },
-  { label: '31.5" モニター', inches: 31.5, type: 'pc' },
-];
-
-const DEFAULT_CSS_PX_PER_CM = 96 / 2.54; // 37.7952755906
+import {
+  AnchorEdge,
+  CalibrationMethod,
+  CoinType,
+  DEFAULT_CSS_PX_PER_CM,
+  PRESET_RADII,
+  PresetGroup,
+  RefDisplayMode,
+  STORAGE_KEY_CALIBRATED,
+  STORAGE_KEY_PX_PER_CM,
+  STORAGE_KEY_SAVED,
+  SavedMeasurement,
+  SliderScale,
+  buildArcGeometry,
+  buildRulerTicks,
+  computeRadiusMetrics,
+  computeVertexPosition,
+} from './radius/radiusGeometry';
+import RadiusCalibrationDrawer from './radius/RadiusCalibrationDrawer';
+import RadiusControlPanel from './radius/RadiusControlPanel';
 
 const RadiusMeasurer: React.FC = () => {
   // Calibration state (pixels per physical 1 cm)
@@ -71,7 +42,7 @@ const RadiusMeasurer: React.FC = () => {
   const [isCalibOpen, setIsCalibOpen] = useState<boolean>(false);
   const [calibMethod, setCalibMethod] = useState<CalibrationMethod>('screen');
   const [diagonalInches, setDiagonalInches] = useState<string>('15.6');
-  const [coinType, setCoinType] = useState<'100yen' | '10yen' | '500yen'>('100yen');
+  const [coinType, setCoinType] = useState<CoinType>('100yen');
 
   // Target Radius State (cm)
   const [radiusCm, setRadiusCm] = useState<number>(25);
@@ -126,7 +97,6 @@ const RadiusMeasurer: React.FC = () => {
     return () => ro.disconnect();
   }, [isFullscreen]);
 
-  // Persist calibration
   const applyPxPerCm = (val: number, markCalibrated = true) => {
     const clamped = Math.round(Math.max(15, Math.min(150, val)) * 100) / 100;
     setPxPerCm(clamped);
@@ -137,23 +107,19 @@ const RadiusMeasurer: React.FC = () => {
     }
   };
 
-  // Auto-calculate pxPerCm from screen diagonal inches
   const calculateFromScreenInches = (inchesVal: number) => {
     if (!inchesVal || inchesVal <= 1 || inchesVal > 120) return;
     const sw = window.screen.width || window.innerWidth;
     const sh = window.screen.height || window.innerHeight;
     const diagPx = Math.sqrt(sw * sw + sh * sh);
     const diagCm = inchesVal * 2.54;
-    const computed = diagPx / diagCm;
-    applyPxPerCm(computed, true);
+    applyPxPerCm(diagPx / diagCm, true);
   };
 
-  // Update radius helper
   const updateRadius = (val: number) => {
     const clamped = Math.round(Math.max(0.1, Math.min(500, val)) * 100) / 100;
     setRadiusCm(clamped);
     setRadiusInput(String(clamped));
-    // Auto-switch slider scale if needed
     if (clamped <= 20 && sliderScale !== 'small' && clamped < 5) {
       setSliderScale('small');
     } else if (clamped > 100 && sliderScale !== 'large') {
@@ -173,16 +139,11 @@ const RadiusMeasurer: React.FC = () => {
 
   const handleRadiusInputBlur = () => {
     const num = parseFloat(radiusInput);
-    if (isNaN(num) || num < 0.1) {
-      updateRadius(0.1);
-    } else if (num > 500) {
-      updateRadius(500);
-    } else {
-      updateRadius(num);
-    }
+    if (isNaN(num) || num < 0.1) updateRadius(0.1);
+    else if (num > 500) updateRadius(500);
+    else updateRadius(num);
   };
 
-  // Fullscreen toggle
   const toggleFullscreen = async () => {
     if (!isFullscreen) {
       setIsFullscreen(true);
@@ -208,14 +169,13 @@ const RadiusMeasurer: React.FC = () => {
   useEffect(() => {
     const onFsChange = () => {
       if (!document.fullscreenElement && isFullscreen) {
-        // Only exit if browser fullscreen was active and exited; keep smooth state
+        // Keep smooth state
       }
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, [isFullscreen]);
 
-  // Save measurement
   const handleSaveMeasurement = () => {
     const item: SavedMeasurement = {
       id: `${Date.now()}`,
@@ -232,12 +192,11 @@ const RadiusMeasurer: React.FC = () => {
   };
 
   const handleDeleteSaved = (id: string) => {
-    const next = savedList.filter(s => s.id !== id);
+    const next = savedList.filter((s) => s.id !== id);
     setSavedList(next);
     localStorage.setItem(STORAGE_KEY_SAVED, JSON.stringify(next));
   };
 
-  // Drag handlers for moving the tangent anchor point
   const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if ((e.target as HTMLElement).dataset?.clickableArc === 'true') return;
     setIsDraggingCanvas(true);
@@ -272,258 +231,28 @@ const RadiusMeasurer: React.FC = () => {
     }
   };
 
-  // Compute vertex anchor coordinates
-  const vertex = useMemo(() => {
-    const { width, height } = canvasSize;
-    const edgeMargin = Math.max(28, Math.round(pxPerCm * 0.8)); // ~0.8cm inside ruler margin
-    switch (anchorEdge) {
-      case 'top':
-        return { x: width / 2 + panOffset.x, y: edgeMargin + panOffset.y };
-      case 'bottom':
-        return { x: width / 2 + panOffset.x, y: height - edgeMargin + panOffset.y };
-      case 'left':
-        return { x: edgeMargin + panOffset.x, y: height / 2 + panOffset.y };
-      case 'right':
-        return { x: width - edgeMargin + panOffset.x, y: height / 2 + panOffset.y };
-      case 'center':
-        return { x: width / 2 + panOffset.x, y: height / 2 + panOffset.y };
-    }
-  }, [canvasSize, anchorEdge, panOffset, pxPerCm]);
+  const vertex = useMemo(
+    () => computeVertexPosition(canvasSize, anchorEdge, panOffset, pxPerCm),
+    [canvasSize, anchorEdge, panOffset, pxPerCm]
+  );
 
-  /**
-   * Generates an exact mathematical SVG path for a circle/arc of physical radius `rCm`
-   * tangent to `vertex` without large-coordinate precision issues even when R = 300cm+.
-   */
-  const buildArcGeometry = (rCm: number) => {
-    const rPx = rCm * pxPerCm;
-    const { width, height } = canvasSize;
-
-    if (anchorEdge === 'center') {
-      // Concentric circle centered at vertex
-      // If rPx is very large compared to viewport, sample visible angles or use circle
-      return {
-        isFullCircle: true,
-        cx: vertex.x,
-        cy: vertex.y,
-        rPx,
-        pathD: '',
-        closedD: '',
-        labelPos: {
-          x: vertex.x + 6,
-          y: Math.max(18, Math.min(height - 12, vertex.y - rPx + 14)),
-        },
-      };
-    }
-
-    // Check if the full circle fits reasonably near viewport (rPx <= maxDim * 0.48)
-    const isHorizontalEdge = anchorEdge === 'top' || anchorEdge === 'bottom';
-    const spanLimit = isHorizontalEdge ? width * 0.9 : height * 0.9;
-
-    // Sample points along tangent axis `t` from -maxSpan to +maxSpan
-    const maxSpan = isHorizontalEdge
-      ? Math.max(Math.abs(vertex.x), Math.abs(width - vertex.x)) + 40
-      : Math.max(Math.abs(vertex.y), Math.abs(height - vertex.y)) + 40;
-
-    // If full circle can be shown nicely when 2 * rPx <= max(width, height) * 0.85
-    if (rPx * 2 <= Math.min(width, height) * 0.82) {
-      let cx = vertex.x;
-      let cy = vertex.y;
-      if (anchorEdge === 'top') cy = vertex.y + rPx;
-      if (anchorEdge === 'bottom') cy = vertex.y - rPx;
-      if (anchorEdge === 'left') cx = vertex.x + rPx;
-      if (anchorEdge === 'right') cx = vertex.x - rPx;
-
-      let lx = cx;
-      let ly = cy;
-      if (anchorEdge === 'top') ly = vertex.y + rPx * 2 + 14;
-      if (anchorEdge === 'bottom') ly = vertex.y - rPx * 2 - 6;
-      if (anchorEdge === 'left') lx = vertex.x + rPx * 2 + 8;
-      if (anchorEdge === 'right') lx = vertex.x - rPx * 2 - 42;
-
-      return {
-        isFullCircle: true,
-        cx,
-        cy,
-        rPx,
-        pathD: '',
-        closedD: '',
-        labelPos: {
-          x: Math.max(36, Math.min(width - 54, lx)),
-          y: Math.max(22, Math.min(height - 12, ly)),
-        },
-      };
-    }
-
-    // Otherwise sample exact circular arc points using sagitta formula:
-    // sagitta(t) = rPx - sqrt(rPx^2 - t^2) = t^2 / (rPx + sqrt(rPx^2 - t^2)) (numerically stable for huge R!)
-    const boundT = Math.min(maxSpan, rPx * 0.999);
-    const stepPx = 3;
-    const numSteps = Math.max(24, Math.ceil((boundT * 2) / stepPx));
-    const points: { x: number; y: number }[] = [];
-
-    for (let i = 0; i <= numSteps; i++) {
-      const t = -boundT + (2 * boundT * i) / numSteps;
-      const tSq = t * t;
-      const radDiff = Math.max(0, rPx * rPx - tSq);
-      const sagitta = tSq / (rPx + Math.sqrt(radDiff));
-
-      let px = vertex.x;
-      let py = vertex.y;
-      if (anchorEdge === 'top') {
-        px = vertex.x + t;
-        py = vertex.y + sagitta;
-      } else if (anchorEdge === 'bottom') {
-        px = vertex.x + t;
-        py = vertex.y - sagitta;
-      } else if (anchorEdge === 'left') {
-        px = vertex.x + sagitta;
-        py = vertex.y + t;
-      } else if (anchorEdge === 'right') {
-        px = vertex.x - sagitta;
-        py = vertex.y + t;
-      }
-      points.push({ x: px, y: py });
-    }
-
-    // Also if rPx <= maxSpan, append the rest of the semicircle smoothly using angle parameterization
-    let finalPoints = points;
-    if (rPx <= maxSpan * 1.15) {
-      const angleSteps = 90;
-      const semiPts: { x: number; y: number }[] = [];
-      for (let i = 0; i <= angleSteps; i++) {
-        const theta = -Math.PI / 2 + (Math.PI * i) / angleSteps; // -90deg to +90deg
-        const sinT = Math.sin(theta);
-        const cosT = Math.cos(theta);
-        const sag = rPx * (1 - cosT);
-        const tang = rPx * sinT;
-        if (anchorEdge === 'top') semiPts.push({ x: vertex.x + tang, y: vertex.y + sag });
-        else if (anchorEdge === 'bottom') semiPts.push({ x: vertex.x + tang, y: vertex.y - sag });
-        else if (anchorEdge === 'left') semiPts.push({ x: vertex.x + sag, y: vertex.y + tang });
-        else if (anchorEdge === 'right') semiPts.push({ x: vertex.x - sag, y: vertex.y + tang });
-      }
-      finalPoints = semiPts;
-    }
-
-    const pathD = finalPoints
-      .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x.toFixed(2)} ${pt.y.toFixed(2)}`)
-      .join(' ');
-
-    // Closed chord area for subtle fill on active target arc
-    const firstPt = finalPoints[0];
-    const lastPt = finalPoints[finalPoints.length - 1];
-    const closedD = firstPt && lastPt ? `${pathD} L ${firstPt.x.toFixed(2)} ${firstPt.y.toFixed(2)} Z` : '';
-
-    // Pick a visible point near 62% of viewport half-span for placing the R label cleanly
-    const labelOffsetT = Math.min(boundT * 0.72, spanLimit * 0.36);
-    const labelSagitta = (labelOffsetT * labelOffsetT) / (rPx + Math.sqrt(Math.max(0, rPx * rPx - labelOffsetT * labelOffsetT)));
-    let lx = vertex.x;
-    let ly = vertex.y;
-    if (anchorEdge === 'top') {
-      lx = vertex.x + labelOffsetT;
-      ly = vertex.y + labelSagitta;
-    } else if (anchorEdge === 'bottom') {
-      lx = vertex.x + labelOffsetT;
-      ly = vertex.y - labelSagitta;
-    } else if (anchorEdge === 'left') {
-      lx = vertex.x + labelSagitta;
-      ly = vertex.y + labelOffsetT;
-    } else if (anchorEdge === 'right') {
-      lx = vertex.x - labelSagitta;
-      ly = vertex.y + labelOffsetT;
-    }
-
-    return {
-      isFullCircle: false,
-      cx: 0,
-      cy: 0,
-      rPx,
-      pathD,
-      closedD,
-      labelPos: {
-        x: Math.max(36, Math.min(width - 62, lx)),
-        y: Math.max(22, Math.min(height - 14, ly)),
-      },
-    };
-  };
-
-  // Filtered reference radii based on mode
   const visibleReferenceRadii = useMemo(() => {
     if (refDisplayMode === 'none') return [];
     const list = PRESET_RADII[presetGroup];
     if (refDisplayMode === 'all') return list;
-
-    // 'nearby': find up to 2 smaller and 2 larger preset radii around current radiusCm
-    const smaller = list.filter(r => r < radiusCm - 0.01).slice(-2);
-    const larger = list.filter(r => r > radiusCm + 0.01).slice(0, 2);
+    const smaller = list.filter((r) => r < radiusCm - 0.01).slice(-2);
+    const larger = list.filter((r) => r > radiusCm + 0.01).slice(0, 2);
     return [...smaller, ...larger];
   }, [presetGroup, refDisplayMode, radiusCm]);
 
-  // Geometric helper metrics for precision verification
-  const metrics = useMemo(() => {
-    const diameterCm = radiusCm * 2;
-    const radiusMm = radiusCm * 10;
-    // Sagitta over 10cm chord (or max possible chord if diameter < 10cm)
-    const chordCm = Math.min(10, diameterCm);
-    const halfChord = chordCm / 2;
-    const sagittaCm = radiusCm - Math.sqrt(Math.max(0, radiusCm * radiusCm - halfChord * halfChord));
-    const sagittaMm = sagittaCm * 10;
-    return {
-      diameterCm,
-      radiusMm,
-      chordCm,
-      sagittaMm,
-    };
-  }, [radiusCm]);
+  const metrics = useMemo(() => computeRadiusMetrics(radiusCm), [radiusCm]);
+  const horizontalTicks = useMemo(() => buildRulerTicks(canvasSize.width, pxPerCm), [canvasSize.width, pxPerCm]);
+  const verticalTicks = useMemo(() => buildRulerTicks(canvasSize.height, pxPerCm), [canvasSize.height, pxPerCm]);
 
-  // Slider bounds based on active scale
-  const sliderConfig = useMemo(() => {
-    switch (sliderScale) {
-      case 'small':
-        return { min: 0.5, max: 20, step: 0.05, label: '小物 (0.5〜20cm)' };
-      case 'medium':
-        return { min: 2, max: 100, step: 0.1, label: '標準 (2〜100cm)' };
-      case 'large':
-        return { min: 10, max: 300, step: 0.5, label: '大型 (10〜300cm)' };
-    }
-  }, [sliderScale]);
-
-  // Grid ticks for 1cm physical ruler along top & left of canvas
-  const horizontalTicks = useMemo(() => {
-    const mmPx = pxPerCm / 10;
-    const totalMm = Math.floor(canvasSize.width / mmPx);
-    const ticks: { pos: number; isCm: boolean; is5mm: boolean; cmNum: number }[] = [];
-    // Limit tick density if pxPerCm is tiny
-    const stepMm = pxPerCm >= 25 ? 1 : 5;
-    for (let m = 0; m <= totalMm; m += stepMm) {
-      ticks.push({
-        pos: m * mmPx,
-        isCm: m % 10 === 0,
-        is5mm: m % 5 === 0 && m % 10 !== 0,
-        cmNum: m / 10,
-      });
-    }
-    return ticks;
-  }, [canvasSize.width, pxPerCm]);
-
-  const verticalTicks = useMemo(() => {
-    const mmPx = pxPerCm / 10;
-    const totalMm = Math.floor(canvasSize.height / mmPx);
-    const ticks: { pos: number; isCm: boolean; is5mm: boolean; cmNum: number }[] = [];
-    const stepMm = pxPerCm >= 25 ? 1 : 5;
-    for (let m = 0; m <= totalMm; m += stepMm) {
-      ticks.push({
-        pos: m * mmPx,
-        isCm: m % 10 === 0,
-        is5mm: m % 5 === 0 && m % 10 !== 0,
-        cmNum: m / 10,
-      });
-    }
-    return ticks;
-  }, [canvasSize.height, pxPerCm]);
-
-  const targetGeom = useMemo(() => buildArcGeometry(radiusCm), [radiusCm, pxPerCm, canvasSize, anchorEdge, vertex]);
-
-  const coinDiameterCm = coinType === '100yen' ? 2.26 : coinType === '10yen' ? 2.35 : 2.65;
+  const targetGeom = useMemo(
+    () => buildArcGeometry(radiusCm, pxPerCm, canvasSize, anchorEdge, vertex),
+    [radiusCm, pxPerCm, canvasSize, anchorEdge, vertex]
+  );
 
   return (
     <div
@@ -534,7 +263,6 @@ const RadiusMeasurer: React.FC = () => {
           : 'space-y-5'
       }`}
     >
-      {/* Compact Header */}
       {!isFullscreen && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl px-4 py-3 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -575,257 +303,23 @@ const RadiusMeasurer: React.FC = () => {
         </div>
       )}
 
-      {/* Compact Calibration Drawer */}
       {isCalibOpen && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-emerald-500/50 shadow-md space-y-3.5 animate-fade-in">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-              <Ruler size={16} className="text-emerald-600 dark:text-emerald-400" />
-              実寸 1cm 補正
-            </h3>
-            <button
-              type="button"
-              onClick={() => setIsCalibOpen(false)}
-              className="px-3.5 py-1.5 min-h-[34px] rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-            >
-              完了
-            </button>
-          </div>
-
-          <div className="grid grid-cols-4 gap-1.5">
-            {[
-              { id: 'screen', label: '画面インチ', icon: <Monitor size={14} /> },
-              { id: 'ruler', label: '定規', icon: <Ruler size={14} /> },
-              { id: 'card', label: 'カード', icon: <CreditCard size={14} /> },
-              { id: 'coin', label: '硬貨', icon: <Smartphone size={14} /> },
-            ].map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setCalibMethod(tab.id as CalibrationMethod)}
-                className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 border transition-all cursor-pointer ${
-                  calibMethod === tab.id
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                {tab.icon}
-                <span className="truncate">{tab.label}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Method 1: Screen Diagonal Inches */}
-          {calibMethod === 'screen' && (
-            <div className="bg-slate-50 dark:bg-slate-800/50 rounded-2xl p-4 border border-slate-200 dark:border-slate-700/80 space-y-4">
-              <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                お使いのPCモニターやスマホの<strong>画面サイズ（対角インチ）</strong>を選ぶだけで、現在の画面解像度（<span className="font-mono tabular-nums">{window.screen.width}×{window.screen.height}</span>）から実寸1cmを自動計算します（定規不要）。
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {SCREEN_INCH_PRESETS.map(p => (
-                  <button
-                    key={p.label}
-                    onClick={() => {
-                      setDiagonalInches(String(p.inches));
-                      calculateFromScreenInches(p.inches);
-                    }}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer tabular-nums ${
-                      parseFloat(diagonalInches) === p.inches
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <label className="text-xs font-bold text-slate-600 dark:text-slate-300">カスタム画面サイズ:</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="3"
-                    max="100"
-                    value={diagonalInches}
-                    onChange={e => setDiagonalInches(e.target.value)}
-                    className="w-24 min-h-[40px] px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-sm font-bold font-mono tabular-nums text-center text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
-                  />
-                  <span className="text-xs font-bold text-slate-500">インチ</span>
-                  <button
-                    onClick={() => calculateFromScreenInches(parseFloat(diagonalInches))}
-                    className="min-h-[40px] px-4 py-1.5 rounded-xl bg-slate-800 dark:bg-emerald-600 text-white text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    計算して適用
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Method 2: Direct Ruler */}
-          {calibMethod === 'ruler' && (
-            <div className="bg-slate-50 dark:bg-slate-800/50 rounded-2xl p-4 border border-slate-200 dark:border-slate-700/80 space-y-4">
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                お手元の定規を画面に当てて、下の目盛りがちょうど <strong>1cm〜5cm（または10cm）</strong> と一致するようにスライダーで調節してください。
-              </p>
-              <div className="overflow-x-auto py-3 px-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
-                <div
-                  className="relative h-14 border-l-2 border-emerald-600 select-none"
-                  style={{ width: `${Math.max(100, pxPerCm * 10)}px` }}
-                >
-                  {Array.from({ length: 101 }).map((_, mm) => {
-                    const isCm = mm % 10 === 0;
-                    const is5mm = mm % 5 === 0 && !isCm;
-                    return (
-                      <div
-                        key={mm}
-                        className="absolute top-0"
-                        style={{ left: `${(mm / 10) * pxPerCm}px` }}
-                      >
-                        <div
-                          className={`${
-                            isCm
-                              ? 'h-7 w-[1.5px] bg-slate-800 dark:bg-slate-100'
-                              : is5mm
-                              ? 'h-4.5 w-px bg-slate-500 dark:bg-slate-400'
-                              : 'h-2.5 w-px bg-slate-300 dark:bg-slate-600'
-                          }`}
-                        />
-                        {isCm && (
-                          <span className="absolute top-8 -translate-x-1/2 text-[11px] font-mono font-bold tabular-nums text-slate-700 dark:text-slate-200">
-                            {mm / 10}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold mt-1">
-                  ↑ 実寸 0cm 〜 10cm スケール
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Method 3: Credit / IC Card */}
-          {calibMethod === 'card' && (
-            <div className="bg-slate-50 dark:bg-slate-800/50 rounded-2xl p-4 border border-slate-200 dark:border-slate-700/80 space-y-4">
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                クレジットカード・交通系ICカード・マイナンバーカード・運転免許証（国際規格 <strong>横 85.60mm × 縦 53.98mm</strong>）を画面の枠に重ねて、ぴったりの大きさになるよう調節してください。
-              </p>
-              <div className="overflow-x-auto py-2">
-                <div
-                  className="rounded-xl border-2 border-emerald-600 dark:border-emerald-400 bg-emerald-500/10 dark:bg-emerald-400/10 flex flex-col justify-between p-3 select-none shadow-inner"
-                  style={{
-                    width: `${8.56 * pxPerCm}px`,
-                    height: `${5.398 * pxPerCm}px`,
-                  }}
-                >
-                  <div className="flex justify-between items-center text-[11px] font-bold text-emerald-800 dark:text-emerald-200 tabular-nums">
-                    <span>IC / クレジットカード実寸枠</span>
-                    <span>8.56 cm</span>
-                  </div>
-                  <div className="w-8 h-6 rounded bg-amber-400/70 border border-amber-500/60" />
-                  <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 tabular-nums">
-                    85.60 mm × 53.98 mm
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Method 4: Japanese Coins */}
-          {calibMethod === 'coin' && (
-            <div className="bg-slate-50 dark:bg-slate-800/50 rounded-2xl p-4 border border-slate-200 dark:border-slate-700/80 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  硬貨を画面の円の上に直接置いて、外周がぴったり重なるように調節してください（スマホに最適）。
-                </p>
-                <div className="flex gap-1.5">
-                  {[
-                    { id: '100yen', label: '100円玉 (22.6mm)' },
-                    { id: '10yen', label: '10円玉 (23.5mm)' },
-                    { id: '500yen', label: '500円玉 (26.5mm)' },
-                  ].map(c => (
-                    <button
-                      key={c.id}
-                      onClick={() => setCoinType(c.id as '100yen' | '10yen' | '500yen')}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer tabular-nums ${
-                        coinType === c.id
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      {c.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-center py-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700">
-                <div
-                  className="rounded-full border-2 border-emerald-600 dark:border-emerald-400 bg-emerald-500/15 flex items-center justify-center text-[11px] font-mono font-bold text-emerald-800 dark:text-emerald-200 tabular-nums select-none"
-                  style={{
-                    width: `${coinDiameterCm * pxPerCm}px`,
-                    height: `${coinDiameterCm * pxPerCm}px`,
-                  }}
-                >
-                  {(coinDiameterCm * 10).toFixed(1)}mm
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Shared Fine-Tuning Slider for pxPerCm */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
-              1cmの画面サイズ微調整:
-            </span>
-            <div className="flex items-center gap-2 flex-1">
-              <button
-                onClick={() => applyPxPerCm(pxPerCm - 0.2)}
-                className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
-                title="少し小さくする"
-              >
-                <Minus size={16} />
-              </button>
-              <input
-                type="range"
-                min="20"
-                max="110"
-                step="0.1"
-                value={pxPerCm}
-                onChange={e => applyPxPerCm(parseFloat(e.target.value))}
-                className="flex-1 accent-emerald-600 cursor-pointer h-2"
-              />
-              <button
-                onClick={() => applyPxPerCm(pxPerCm + 0.2)}
-                className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer"
-                title="少し大きくする"
-              >
-                <Plus size={16} />
-              </button>
-            </div>
-            <div className="flex items-center justify-between sm:justify-end gap-2">
-              <span className="text-xs font-mono font-bold tabular-nums text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-3 py-2 rounded-lg">
-                1cm = {pxPerCm.toFixed(1)}px ({Math.round(pxPerCm * 2.54)} PPI)
-              </span>
-              <button
-                onClick={() => applyPxPerCm(DEFAULT_CSS_PX_PER_CM, false)}
-                className="min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
-              >
-                初期値に戻す
-              </button>
-            </div>
-          </div>
-        </div>
+        <RadiusCalibrationDrawer
+          pxPerCm={pxPerCm}
+          calibMethod={calibMethod}
+          diagonalInches={diagonalInches}
+          coinType={coinType}
+          onClose={() => setIsCalibOpen(false)}
+          onSetCalibMethod={setCalibMethod}
+          onSetDiagonalInches={setDiagonalInches}
+          onSetCoinType={setCoinType}
+          onCalculateFromScreenInches={calculateFromScreenInches}
+          onApplyPxPerCm={applyPxPerCm}
+        />
       )}
 
-      {/* Main Workspace: Responsive Split on PC, Clean Stack on Smartphone */}
       <div className={`grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 ${isFullscreen ? 'flex-1 min-h-0' : ''}`}>
-        {/* Measurement Viewport (Left/Main 8 cols on PC) */}
         <div className="lg:col-span-8 flex flex-col gap-3 min-w-0">
-          {/* Minimal Canvas Toolbar */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-2 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shadow-sm">
             <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl overflow-x-auto no-scrollbar">
               {[
@@ -834,7 +328,7 @@ const RadiusMeasurer: React.FC = () => {
                 { id: 'left', label: '左' },
                 { id: 'right', label: '右' },
                 { id: 'center', label: '中央' },
-              ].map(edge => (
+              ].map((edge) => (
                 <button
                   key={edge.id}
                   type="button"
@@ -891,7 +385,6 @@ const RadiusMeasurer: React.FC = () => {
             </div>
           </div>
 
-          {/* Interactive 1:1 Physical Measurement Canvas */}
           <div
             ref={viewportRef}
             className={`relative w-full rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-950 border-2 border-slate-300 dark:border-slate-800 shadow-inner overflow-hidden select-none ${
@@ -909,13 +402,7 @@ const RadiusMeasurer: React.FC = () => {
               }`}
             >
               <defs>
-                {/* 5mm Sub-Grid and 1cm Physical Grid */}
-                <pattern
-                  id="radius-subgrid-5mm"
-                  width={pxPerCm / 2}
-                  height={pxPerCm / 2}
-                  patternUnits="userSpaceOnUse"
-                >
+                <pattern id="radius-subgrid-5mm" width={pxPerCm / 2} height={pxPerCm / 2} patternUnits="userSpaceOnUse">
                   <path
                     d={`M ${pxPerCm / 2} 0 L 0 0 0 ${pxPerCm / 2}`}
                     fill="none"
@@ -924,12 +411,7 @@ const RadiusMeasurer: React.FC = () => {
                     className="text-slate-200/70 dark:text-slate-800/70"
                   />
                 </pattern>
-                <pattern
-                  id="radius-grid-1cm"
-                  width={pxPerCm}
-                  height={pxPerCm}
-                  patternUnits="userSpaceOnUse"
-                >
+                <pattern id="radius-grid-1cm" width={pxPerCm} height={pxPerCm} patternUnits="userSpaceOnUse">
                   <rect width={pxPerCm} height={pxPerCm} fill="url(#radius-subgrid-5mm)" />
                   <path
                     d={`M ${pxPerCm} 0 L 0 0 0 ${pxPerCm}`}
@@ -941,50 +423,22 @@ const RadiusMeasurer: React.FC = () => {
                 </pattern>
               </defs>
 
-              {/* Background 1cm Grid */}
               {showGrid && (
-                <rect
-                  x="0"
-                  y="0"
-                  width={canvasSize.width}
-                  height={canvasSize.height}
-                  fill="url(#radius-grid-1cm)"
-                />
+                <rect x="0" y="0" width={canvasSize.width} height={canvasSize.height} fill="url(#radius-grid-1cm)" />
               )}
 
-              {/* Center Guide Crosshair passing through Vertex */}
-              <line
-                x1={vertex.x}
-                y1={0}
-                x2={vertex.x}
-                y2={canvasSize.height}
-                stroke="currentColor"
-                strokeDasharray="4 4"
-                strokeWidth="1"
-                className="text-slate-300 dark:text-slate-700"
-              />
-              <line
-                x1={0}
-                y1={vertex.y}
-                x2={canvasSize.width}
-                y2={vertex.y}
-                stroke="currentColor"
-                strokeDasharray="4 4"
-                strokeWidth="1"
-                className="text-slate-300 dark:text-slate-700"
-              />
+              <line x1={vertex.x} y1={0} x2={vertex.x} y2={canvasSize.height} stroke="currentColor" strokeDasharray="4 4" strokeWidth="1" className="text-slate-300 dark:text-slate-700" />
+              <line x1={0} y1={vertex.y} x2={canvasSize.width} y2={vertex.y} stroke="currentColor" strokeDasharray="4 4" strokeWidth="1" className="text-slate-300 dark:text-slate-700" />
 
-              {/* Reference Comparison Arcs (10cm, 75cm, etc.) */}
-              {visibleReferenceRadii.map(refR => {
-                // Skip if practically identical to active target radius
+              {visibleReferenceRadii.map((refR) => {
                 if (Math.abs(refR - radiusCm) < 0.05) return null;
-                const geom = buildArcGeometry(refR);
+                const geom = buildArcGeometry(refR, pxPerCm, canvasSize, anchorEdge, vertex);
                 const isHighlightPreset = refR === 10 || refR === 75;
 
                 return (
                   <g
                     key={`ref-${refR}`}
-                    onClick={e => {
+                    onClick={(e) => {
                       e.stopPropagation();
                       updateRadius(refR);
                     }}
@@ -992,16 +446,7 @@ const RadiusMeasurer: React.FC = () => {
                   >
                     {geom.isFullCircle ? (
                       <>
-                        {/* Invisible wider hit stroke for easy clicking/tapping */}
-                        <circle
-                          data-clickable-arc="true"
-                          cx={geom.cx}
-                          cy={geom.cy}
-                          r={geom.rPx}
-                          fill="none"
-                          stroke="transparent"
-                          strokeWidth="14"
-                        />
+                        <circle data-clickable-arc="true" cx={geom.cx} cy={geom.cy} r={geom.rPx} fill="none" stroke="transparent" strokeWidth="14" />
                         <circle
                           data-clickable-arc="true"
                           cx={geom.cx}
@@ -1020,13 +465,7 @@ const RadiusMeasurer: React.FC = () => {
                       </>
                     ) : (
                       <>
-                        <path
-                          data-clickable-arc="true"
-                          d={geom.pathD}
-                          fill="none"
-                          stroke="transparent"
-                          strokeWidth="14"
-                        />
+                        <path data-clickable-arc="true" d={geom.pathD} fill="none" stroke="transparent" strokeWidth="14" />
                         <path
                           data-clickable-arc="true"
                           d={geom.pathD}
@@ -1043,11 +482,7 @@ const RadiusMeasurer: React.FC = () => {
                       </>
                     )}
 
-                    {/* Reference Radius Label Tag */}
-                    <g
-                      transform={`translate(${geom.labelPos.x}, ${geom.labelPos.y})`}
-                      data-clickable-arc="true"
-                    >
+                    <g transform={`translate(${geom.labelPos.x}, ${geom.labelPos.y})`} data-clickable-arc="true">
                       <rect
                         data-clickable-arc="true"
                         x="-4"
@@ -1067,9 +502,7 @@ const RadiusMeasurer: React.FC = () => {
                         x="0"
                         y="0"
                         className={`text-[10px] font-mono font-bold select-none ${
-                          isHighlightPreset
-                            ? 'fill-indigo-700 dark:fill-indigo-300'
-                            : 'fill-slate-600 dark:fill-slate-400'
+                          isHighlightPreset ? 'fill-indigo-700 dark:fill-indigo-300' : 'fill-slate-600 dark:fill-slate-400'
                         }`}
                       >
                         R{refR}cm
@@ -1079,64 +512,28 @@ const RadiusMeasurer: React.FC = () => {
                 );
               })}
 
-              {/* Active User Target Arc (Manual Fine-Tuned Radius) */}
               <g className="pointer-events-none">
                 {targetGeom.isFullCircle ? (
                   <>
                     {fillTargetArea && (
-                      <circle
-                        cx={targetGeom.cx}
-                        cy={targetGeom.cy}
-                        r={targetGeom.rPx}
-                        className="fill-emerald-500/10 dark:fill-emerald-400/10"
-                      />
+                      <circle cx={targetGeom.cx} cy={targetGeom.cy} r={targetGeom.rPx} className="fill-emerald-500/10 dark:fill-emerald-400/10" />
                     )}
-                    <circle
-                      cx={targetGeom.cx}
-                      cy={targetGeom.cy}
-                      r={targetGeom.rPx}
-                      fill="none"
-                      strokeWidth={strokeWidth}
-                      className="stroke-emerald-600 dark:stroke-emerald-400"
-                    />
+                    <circle cx={targetGeom.cx} cy={targetGeom.cy} r={targetGeom.rPx} fill="none" strokeWidth={strokeWidth} className="stroke-emerald-600 dark:stroke-emerald-400" />
                   </>
                 ) : (
                   <>
                     {fillTargetArea && targetGeom.closedD && (
-                      <path
-                        d={targetGeom.closedD}
-                        className="fill-emerald-500/10 dark:fill-emerald-400/10"
-                      />
+                      <path d={targetGeom.closedD} className="fill-emerald-500/10 dark:fill-emerald-400/10" />
                     )}
-                    <path
-                      d={targetGeom.pathD}
-                      fill="none"
-                      strokeWidth={strokeWidth}
-                      strokeLinecap="round"
-                      className="stroke-emerald-600 dark:stroke-emerald-400"
-                    />
+                    <path d={targetGeom.pathD} fill="none" strokeWidth={strokeWidth} strokeLinecap="round" className="stroke-emerald-600 dark:stroke-emerald-400" />
                   </>
                 )}
 
-                {/* Tangent Vertex Anchor Marker */}
-                <circle
-                  cx={vertex.x}
-                  cy={vertex.y}
-                  r="4.5"
-                  className="fill-emerald-600 dark:fill-emerald-400 stroke-white dark:stroke-slate-950"
-                  strokeWidth="1.5"
-                />
+                <circle cx={vertex.x} cy={vertex.y} r="4.5" className="fill-emerald-600 dark:fill-emerald-400 stroke-white dark:stroke-slate-950" strokeWidth="1.5" />
               </g>
 
-              {/* Top Physical Millimeter / Centimeter Ruler Bar */}
               <g className="pointer-events-none">
-                <rect
-                  x="0"
-                  y="0"
-                  width={canvasSize.width}
-                  height="22"
-                  className="fill-slate-100/90 dark:fill-slate-900/90"
-                />
+                <rect x="0" y="0" width={canvasSize.width} height="22" className="fill-slate-100/90 dark:fill-slate-900/90" />
                 {horizontalTicks.map((t, idx) => (
                   <g key={`ht-${idx}`} transform={`translate(${t.pos}, 0)`}>
                     <line
@@ -1146,18 +543,10 @@ const RadiusMeasurer: React.FC = () => {
                       y2={t.isCm ? 11 : t.is5mm ? 7 : 4}
                       stroke="currentColor"
                       strokeWidth={t.isCm ? 1.2 : 0.7}
-                      className={
-                        t.isCm
-                          ? 'text-slate-700 dark:text-slate-200'
-                          : 'text-slate-400 dark:text-slate-600'
-                      }
+                      className={t.isCm ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400 dark:text-slate-600'}
                     />
                     {t.isCm && t.cmNum > 0 && (
-                      <text
-                        x="2"
-                        y="19"
-                        className="text-[9px] font-mono font-bold fill-slate-600 dark:fill-slate-300"
-                      >
+                      <text x="2" y="19" className="text-[9px] font-mono font-bold fill-slate-600 dark:fill-slate-300">
                         {t.cmNum}
                       </text>
                     )}
@@ -1165,15 +554,8 @@ const RadiusMeasurer: React.FC = () => {
                 ))}
               </g>
 
-              {/* Left Physical Millimeter / Centimeter Ruler Bar */}
               <g className="pointer-events-none">
-                <rect
-                  x="0"
-                  y="22"
-                  width="22"
-                  height={Math.max(0, canvasSize.height - 22)}
-                  className="fill-slate-100/90 dark:fill-slate-900/90"
-                />
+                <rect x="0" y="22" width="22" height={Math.max(0, canvasSize.height - 22)} className="fill-slate-100/90 dark:fill-slate-900/90" />
                 {verticalTicks.map((t, idx) => (
                   <g key={`vt-${idx}`} transform={`translate(0, ${t.pos})`}>
                     <line
@@ -1183,24 +565,15 @@ const RadiusMeasurer: React.FC = () => {
                       y2="0"
                       stroke="currentColor"
                       strokeWidth={t.isCm ? 1.2 : 0.7}
-                      className={
-                        t.isCm
-                          ? 'text-slate-700 dark:text-slate-200'
-                          : 'text-slate-400 dark:text-slate-600'
-                      }
+                      className={t.isCm ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400 dark:text-slate-600'}
                     />
                     {t.isCm && t.cmNum > 0 && (
-                      <text
-                        x="12"
-                        y="3"
-                        className="text-[9px] font-mono font-bold fill-slate-600 dark:fill-slate-300"
-                      >
+                      <text x="12" y="3" className="text-[9px] font-mono font-bold fill-slate-600 dark:fill-slate-300">
                         {t.cmNum}
                       </text>
                     )}
                   </g>
                 ))}
-                {/* Origin Unit Label */}
                 <rect x="0" y="0" width="22" height="22" className="fill-slate-200 dark:fill-slate-800" />
                 <text x="3" y="14" className="text-[8px] font-mono font-bold fill-slate-600 dark:fill-slate-300">
                   cm
@@ -1208,7 +581,6 @@ const RadiusMeasurer: React.FC = () => {
               </g>
             </svg>
 
-            {/* Clean Active Radius Readout */}
             <div className="absolute top-7 right-2.5 bg-white/92 dark:bg-slate-900/92 backdrop-blur-sm border border-emerald-300/80 dark:border-emerald-800 rounded-xl px-3 py-1.5 shadow-sm pointer-events-none text-right">
               <div className="text-lg sm:text-xl font-black font-mono tabular-nums text-slate-900 dark:text-white leading-tight">
                 R {radiusCm.toFixed(2)} <span className="text-xs font-bold text-slate-500">cm</span>
@@ -1220,250 +592,34 @@ const RadiusMeasurer: React.FC = () => {
           </div>
         </div>
 
-        {/* Single Unified Control Card */}
-        <div className="lg:col-span-4 flex flex-col gap-3 min-w-0">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-            {/* Direct Input */}
-            <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/60 p-2 rounded-xl border border-slate-200 dark:border-slate-700/80">
-              <span className="text-xs font-black text-emerald-700 dark:text-emerald-400 pl-1.5">R</span>
-              <input
-                type="number"
-                step="0.1"
-                min="0.1"
-                max="500"
-                value={radiusInput}
-                onChange={e => handleRadiusInputChange(e.target.value)}
-                onBlur={handleRadiusInputBlur}
-                className="flex-1 min-h-[42px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:border-emerald-500 rounded-lg px-2 text-2xl font-black font-mono tabular-nums text-center text-slate-900 dark:text-white outline-none"
-              />
-              <div className="text-right pr-1.5 leading-tight shrink-0">
-                <div className="text-xs font-extrabold text-slate-600 dark:text-slate-300">cm</div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-400">{Math.round(metrics.radiusMm)}R</div>
-              </div>
-            </div>
-
-            {/* Single 4-Button Fine Step Row */}
-            <div className="grid grid-cols-4 gap-1.5">
-              {[
-                { delta: -1, label: '-1' },
-                { delta: -0.1, label: '-0.1' },
-                { delta: 0.1, label: '+0.1' },
-                { delta: 1, label: '+1' },
-              ].map(btn => (
-                <button
-                  key={btn.label}
-                  type="button"
-                  onClick={() => updateRadius(radiusCm + btn.delta)}
-                  className={`min-h-[40px] rounded-xl text-xs font-mono font-bold tabular-nums border transition-colors cursor-pointer ${
-                    btn.delta < 0
-                      ? 'bg-slate-50 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
-                      : 'bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/80'
-                  }`}
-                >
-                  {btn.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Synced Scale Tabs + Slider + Presets */}
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-bold">
-                {[
-                  { sc: 'small' as SliderScale, pg: 'small' as PresetGroup, label: '〜20cm' },
-                  { sc: 'medium' as SliderScale, pg: 'standard' as PresetGroup, label: '〜100cm' },
-                  { sc: 'large' as SliderScale, pg: 'large' as PresetGroup, label: '〜300cm' },
-                ].map(item => (
-                  <button
-                    key={item.sc}
-                    type="button"
-                    onClick={() => {
-                      setSliderScale(item.sc);
-                      setPresetGroup(item.pg);
-                    }}
-                    className={`py-1.5 rounded-md cursor-pointer transition-all tabular-nums ${
-                      sliderScale === item.sc
-                        ? 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              <input
-                type="range"
-                min={sliderConfig.min}
-                max={sliderConfig.max}
-                step={sliderConfig.step}
-                value={Math.max(sliderConfig.min, Math.min(sliderConfig.max, radiusCm))}
-                onChange={e => updateRadius(parseFloat(e.target.value))}
-                className="w-full accent-emerald-600 cursor-pointer h-2.5"
-              />
-
-              <div className="flex flex-wrap gap-1.5">
-                {PRESET_RADII[presetGroup].map(r => {
-                  const isSelected = Math.abs(radiusCm - r) < 0.01;
-                  return (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => updateRadius(r)}
-                      className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-mono font-bold tabular-nums border transition-all cursor-pointer ${
-                        isSelected
-                          ? 'bg-emerald-600 text-white border-emerald-600'
-                          : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Collapsible Details & History Section */}
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setShowDetails(v => !v)}
-                className="w-full min-h-[36px] flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
-                <span>詳細・履歴 {savedList.length > 0 ? `(${savedList.length})` : ''}</span>
-                {showDetails ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-              </button>
-
-              {showDetails && (
-                <div className="mt-3 space-y-3">
-                  {/* Comparison Arc Mode */}
-                  <div className="grid grid-cols-3 gap-1">
-                    {[
-                      { id: 'all', label: 'すべて' },
-                      { id: 'nearby', label: '前後のみ' },
-                      { id: 'none', label: 'なし' },
-                    ].map(m => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => setRefDisplayMode(m.id as RefDisplayMode)}
-                        className={`min-h-[34px] px-2 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
-                          refDisplayMode === m.id
-                            ? 'bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-800 dark:border-slate-100'
-                            : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Stroke Width & Fill */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1">
-                      <span className="text-[11px] font-bold text-slate-500 mr-1">線幅</span>
-                      {[1, 2, 3].map(w => (
-                        <button
-                          key={w}
-                          type="button"
-                          onClick={() => setStrokeWidth(w)}
-                          className={`w-8 h-8 rounded-lg text-xs font-mono font-bold border cursor-pointer ${
-                            strokeWidth === w
-                              ? 'bg-emerald-600 text-white border-emerald-600'
-                              : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                          }`}
-                        >
-                          {w}
-                        </button>
-                      ))}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setFillTargetArea(!fillTargetArea)}
-                      className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer ${
-                        fillTargetArea
-                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                          : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      塗り {fillTargetArea ? 'ON' : 'OFF'}
-                    </button>
-                  </div>
-
-                  {/* Metrics */}
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg">
-                      <span className="text-[10px] text-slate-400 block">直径</span>
-                      <span className="font-mono font-black text-slate-800 dark:text-slate-100 tabular-nums">
-                        {metrics.diameterCm.toFixed(2)} cm
-                      </span>
-                    </div>
-                    <div className="bg-slate-50 dark:bg-slate-800/60 p-2 rounded-lg">
-                      <span className="text-[10px] text-slate-400 block">矢高 ({metrics.chordCm.toFixed(1)}cm)</span>
-                      <span className="font-mono font-black text-slate-800 dark:text-slate-100 tabular-nums">
-                        {metrics.sagittaMm.toFixed(2)} mm
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Save Memo */}
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={memoNote}
-                      onChange={e => setMemoNote(e.target.value)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') handleSaveMeasurement();
-                      }}
-                      placeholder="メモ (例: マグカップ)"
-                      className="flex-1 min-h-[38px] px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleSaveMeasurement}
-                      className={`min-h-[38px] px-3 rounded-lg text-xs font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-                        justSaved ? 'bg-emerald-600 text-white' : 'bg-slate-800 dark:bg-emerald-600 text-white'
-                      }`}
-                    >
-                      {justSaved ? <Check size={13} /> : <Bookmark size={13} />}
-                      <span>{justSaved ? '済' : '記録'}</span>
-                    </button>
-                  </div>
-
-                  {savedList.length > 0 && (
-                    <div className="space-y-1 max-h-36 overflow-y-auto pr-0.5">
-                      {savedList.map(item => (
-                        <div
-                          key={item.id}
-                          onClick={() => updateRadius(item.radiusCm)}
-                          className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 border border-slate-200/70 dark:border-slate-700/70 cursor-pointer text-xs"
-                        >
-                          <div className="min-w-0 flex-1 truncate">
-                            <span className="font-mono font-black text-emerald-700 dark:text-emerald-400 tabular-nums mr-1.5">
-                              R{item.radiusCm}
-                            </span>
-                            <span className="text-slate-600 dark:text-slate-300 truncate">{item.note}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={e => {
-                              e.stopPropagation();
-                              handleDeleteSaved(item.id);
-                            }}
-                            className="p-1 text-slate-400 hover:text-red-500 shrink-0 cursor-pointer"
-                            title="削除"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <RadiusControlPanel
+          radiusCm={radiusCm}
+          radiusInput={radiusInput}
+          sliderScale={sliderScale}
+          presetGroup={presetGroup}
+          refDisplayMode={refDisplayMode}
+          strokeWidth={strokeWidth}
+          fillTargetArea={fillTargetArea}
+          showDetails={showDetails}
+          metrics={metrics}
+          memoNote={memoNote}
+          justSaved={justSaved}
+          savedList={savedList}
+          onRadiusInputChange={handleRadiusInputChange}
+          onRadiusInputBlur={handleRadiusInputBlur}
+          onUpdateRadius={updateRadius}
+          onSelectScale={(sc, pg) => {
+            setSliderScale(sc);
+            setPresetGroup(pg);
+          }}
+          onToggleDetails={() => setShowDetails((v) => !v)}
+          onSetRefDisplayMode={setRefDisplayMode}
+          onSetStrokeWidth={setStrokeWidth}
+          onToggleFillTargetArea={() => setFillTargetArea((v) => !v)}
+          onSetMemoNote={setMemoNote}
+          onSaveMeasurement={handleSaveMeasurement}
+          onDeleteSaved={handleDeleteSaved}
+        />
       </div>
     </div>
   );
