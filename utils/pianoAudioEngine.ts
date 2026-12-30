@@ -1,4 +1,4 @@
-import { SplendidGrandPiano, NoteHandle, LoadProgress } from 'smplr';
+import { SplendidGrandPiano, NoteHandle, LoadProgress, Scheduler } from 'smplr';
 import {
   PIANO_CACHE_NAME,
   RobustPianoCacheStorage,
@@ -52,6 +52,7 @@ export class ConcertGrandPianoEngine {
   private sustainPedalByChannel = new Map<number, boolean>();
   private softPedalByChannel = new Map<number, boolean>();
   private progressCallbacks = new Set<(progress: LoadProgress) => void>();
+  private voiceSeq = 0;
 
   private volume = 0.86;
   private reverbAmount = 0.35;
@@ -183,9 +184,17 @@ export class ConcertGrandPianoEngine {
     if (!this.pianoInputGain) return;
 
     const storage = new RobustPianoCacheStorage(PIANO_CACHE_NAME);
+    const immediateScheduler: Scheduler = {
+      schedule: (event, callback) => {
+        callback(event);
+        return () => {};
+      },
+      stop: () => {},
+    };
 
     const piano = SplendidGrandPiano(ctx, {
       storage,
+      scheduler: immediateScheduler,
       destination: this.pianoInputGain,
       volume: 112,
       decayTime: 0.36,
@@ -307,6 +316,9 @@ export class ConcertGrandPianoEngine {
 
   public noteOn(midi: number, velocity: number, channel = 0, audioTime?: number): void {
     if (!this.ctx || !this.piano) return;
+    if (this.ctx.state !== 'running') {
+      this.ctx.resume().catch(() => {});
+    }
 
     const when = audioTime !== undefined ? Math.max(this.ctx.currentTime, audioTime) : this.ctx.currentTime;
     const clampedMidi = Math.max(21, Math.min(108, Math.round(midi)));
@@ -348,6 +360,7 @@ export class ConcertGrandPianoEngine {
 
     const handle = this.piano.start({
       note: clampedMidi,
+      stopId: `${voiceId}:${++this.voiceSeq}`,
       velocity: mappedVel,
       time: when,
       detune: midiToStretchCents(clampedMidi),

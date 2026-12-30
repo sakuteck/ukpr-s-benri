@@ -111,6 +111,7 @@ export const usePianoPlayerEngine = ({
   const bgBouncePromiseRef = useRef<Promise<string | null> | null>(null);
   const usingNativeAudioRef = useRef(false);
   const internalAudioActionRef = useRef(false);
+  const internalAudioTimerRef = useRef<number | null>(null);
   const startPlaybackRef = useRef<(() => Promise<void>) | null>(null);
   const isPlayingRef = useRef(false);
   const playTimeRef = useRef(0);
@@ -127,9 +128,13 @@ export const usePianoPlayerEngine = ({
 
   const markInternalAudioAction = useCallback(() => {
     internalAudioActionRef.current = true;
-    window.setTimeout(() => {
+    if (internalAudioTimerRef.current !== null) {
+      window.clearTimeout(internalAudioTimerRef.current);
+    }
+    internalAudioTimerRef.current = window.setTimeout(() => {
       internalAudioActionRef.current = false;
-    }, 120);
+      internalAudioTimerRef.current = null;
+    }, 260);
   }, []);
 
   const bounceKey = useMemo(() => {
@@ -382,13 +387,17 @@ export const usePianoPlayerEngine = ({
             const trySwap = () => {
               if (!isPlayingRef.current || latestBounceKeyRef.current !== key) return;
               const liveSec = Math.max(0, Math.min(midiData.durationSec, getExactCurrentSongTime()));
+              markInternalAudioAction();
               seekNativeElementSafely(el, liveSec);
               el.play()
                 .then(() => {
-                  if (isPlayingRef.current && latestBounceKeyRef.current === key) {
+                  if (isPlayingRef.current && latestBounceKeyRef.current === key && !el.paused) {
                     usingNativeAudioRef.current = true;
                     stopSchedulerOnly();
                     syncMediaPositionState(el.currentTime);
+                  } else if (!isPlayingRef.current) {
+                    markInternalAudioAction();
+                    el.pause();
                   }
                 })
                 .catch(() => {
@@ -581,7 +590,7 @@ export const usePianoPlayerEngine = ({
         schedulerIntervalRef.current.stop();
       }
 
-      const LOOKAHEAD_SEC = 0.22;
+      const LOOKAHEAD_SEC = 0.16;
       schedulerIntervalRef.current = startBackgroundInterval(() => {
         if (!isPlayingRef.current || usingNativeAudioRef.current || !engineRef.current || !midiData) return;
 
@@ -655,6 +664,7 @@ export const usePianoPlayerEngine = ({
   const startPlayback = useCallback(async () => {
     if (!midiData) return;
     setAudioSessionPlayback();
+    engineRef.current?.resumeIfSuspended().catch(() => {});
 
     let startFrom = playTimeRef.current;
     if (startFrom >= midiData.durationSec - 0.05) {
@@ -841,6 +851,10 @@ export const usePianoPlayerEngine = ({
 
   useEffect(() => {
     return () => {
+      if (internalAudioTimerRef.current !== null) {
+        window.clearTimeout(internalAudioTimerRef.current);
+        internalAudioTimerRef.current = null;
+      }
       if (schedulerIntervalRef.current !== null) {
         schedulerIntervalRef.current.stop();
         schedulerIntervalRef.current = null;
