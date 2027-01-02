@@ -1,24 +1,31 @@
-import tokyoJazzAlbum from '../../src/assets/images/tokyo_jazz_album_1798520926391.jpg';
-import nocturnePianoAlbum from '../../src/assets/images/nocturne_piano_album_1798520927657.jpg';
-import studioPianoAlbum from '../../src/assets/images/studio_piano_album_1798520925675.jpg';
+import tokyoJazz256 from '../../src/assets/images/tokyo_jazz_256.jpg';
+import tokyoJazz512 from '../../src/assets/images/tokyo_jazz_512.jpg';
+import nocturnePiano256 from '../../src/assets/images/nocturne_piano_256.jpg';
+import nocturnePiano512 from '../../src/assets/images/nocturne_piano_512.jpg';
+import studioPiano256 from '../../src/assets/images/studio_piano_256.jpg';
+import studioPiano512 from '../../src/assets/images/studio_piano_512.jpg';
 
 export interface MidiTrackArtworkInfo {
   src: string;
+  src256: string;
+  src512: string;
   artist: string;
   album: string;
   subtitle: string;
 }
 
 export const DEMO_ALBUM_ARTWORKS = {
-  ballad: tokyoJazzAlbum,
-  prelude: nocturnePianoAlbum,
-  default: studioPianoAlbum,
+  ballad: tokyoJazz512,
+  prelude: nocturnePiano512,
+  default: studioPiano512,
 } as const;
 
 export function getTrackArtworkInfo(fileName: string): MidiTrackArtworkInfo {
   if (fileName.includes('Midnight_Tokyo_Drive')) {
     return {
-      src: tokyoJazzAlbum,
+      src: tokyoJazz512,
+      src256: tokyoJazz256,
+      src512: tokyoJazz512,
       artist: 'UKPR-S Jazz Ensemble',
       album: 'Midnight Tokyo Drive',
       subtitle: 'J-Pop Jazz Showcase',
@@ -26,14 +33,18 @@ export function getTrackArtworkInfo(fileName: string): MidiTrackArtworkInfo {
   }
   if (fileName.includes('Nocturne_Prelude') || fileName.includes('Nocturne')) {
     return {
-      src: nocturnePianoAlbum,
+      src: nocturnePiano512,
+      src256: nocturnePiano256,
+      src512: nocturnePiano512,
       artist: 'UKPR-S Concert Grand',
       album: 'Nocturne in D Minor',
       subtitle: 'Concert Prelude',
     };
   }
   return {
-    src: studioPianoAlbum,
+    src: studioPiano512,
+    src256: studioPiano256,
+    src512: studioPiano512,
     artist: 'UKPR-S Grand Piano',
     album: 'UKPR-S Studio Grand',
     subtitle: 'MIDI Performance',

@@ -47,7 +47,7 @@ export function renderPinnedScoreHeader(
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
-  const staveLeftX = 16;
+  const staveLeftX = Math.max(10, Math.round(spacing * 1.75));
   const staffEndX = width;
 
   ctx.strokeStyle = '#64748b';
@@ -64,14 +64,14 @@ export function renderPinnedScoreHeader(
   }
 
   ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = Math.max(1.15, spacing * 0.16);
   ctx.beginPath();
   ctx.moveTo(staveLeftX, trebleY);
   ctx.lineTo(staveLeftX, bassY + spacing * 4);
   ctx.stroke();
-  drawCurlyGrandBrace(ctx, staveLeftX - 2, trebleY, bassY + spacing * 4);
+  drawCurlyGrandBrace(ctx, staveLeftX - 1.5, trebleY, bassY + spacing * 4);
 
-  const clefX = staveLeftX + spacing * 0.65;
+  const clefX = staveLeftX + spacing * 0.45;
   if (hasBravura) {
     ctx.fillStyle = '#0f172a';
     ctx.font = `${spacing * 4}px Bravura`;
@@ -84,10 +84,10 @@ export function renderPinnedScoreHeader(
     drawVectorClefFallback(ctx, 'bass', clefX, bassY, spacing);
   }
 
-  let cursorX = clefX + spacing * 3.1;
+  let cursorX = clefX + spacing * 2.85;
 
   if (keySig && keySig.count > 0 && keySig.accType) {
-    const accStep = spacing * 0.92;
+    const accStep = spacing * 0.88;
     const trebleOrder = keySig.accType === '#' ? TREBLE_SHARP_DIATONIC : TREBLE_FLAT_DIATONIC;
     const bassOrder = keySig.accType === '#' ? BASS_SHARP_DIATONIC : BASS_FLAT_DIATONIC;
     for (let k = 0; k < Math.min(6, keySig.count); k++) {
@@ -97,11 +97,11 @@ export function renderPinnedScoreHeader(
       drawAccidentalGlyph(ctx, keySig.accType, cursorX, by, spacing, hasBravura, '#0f172a');
       cursorX += accStep;
     }
-    cursorX += spacing * 0.55;
+    cursorX += spacing * 0.45;
   }
 
   const [numStr, denStr] = (timeSig || '4/4').split('/');
-  const tsCenterX = Math.min(width - spacing * 1.4, cursorX + spacing * 0.85);
+  const tsCenterX = Math.min(width - spacing * 1.15, cursorX + spacing * 0.85);
   const drawTs = (staffY: number) => {
     if (hasBravura && /^\d+$/.test(numStr) && /^\d+$/.test(denStr)) {
       ctx.fillStyle = '#0f172a';
@@ -191,35 +191,36 @@ export function renderMeasureBitmap(
 
   ctx.save();
   ctx.fillStyle = '#64748b';
-  ctx.font = `italic 600 ${Math.max(9.5, Math.round(spacing * 1.15))}px Academico, Georgia, serif`;
+  ctx.font = `italic 600 ${Math.max(8, Math.round(spacing * 1.15))}px Academico, Georgia, serif`;
   ctx.textBaseline = 'bottom';
   ctx.textAlign = 'left';
-  ctx.fillText(String(meta.bar), 5, trebleY - spacing * 0.55);
+  ctx.fillText(String(meta.bar), 4, Math.max(10, trebleY - spacing * 0.45));
 
   if (meta.showTempoMark) {
-    const tx = Math.max(24, layout.contentStartX - 2);
-    const ty = Math.max(12, trebleY - spacing * 1.1);
+    const tx = Math.max(22, layout.contentStartX - 2);
+    const ty = Math.max(10, trebleY - spacing * 0.85);
+    const noteR = Math.max(2.2, spacing * 0.34);
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.ellipse(tx + 3.5, ty - 3.5, 3.2, 2.2, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(tx + noteR, ty - noteR, noteR, noteR * 0.68, -0.35, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 1.15;
+    ctx.lineWidth = Math.max(0.95, spacing * 0.13);
     ctx.strokeStyle = '#0f172a';
     ctx.beginPath();
-    ctx.moveTo(tx + 6.2, ty - 3.5);
-    ctx.lineTo(tx + 6.2, ty - 11.5);
+    ctx.moveTo(tx + noteR * 1.8, ty - noteR);
+    ctx.lineTo(tx + noteR * 1.8, Math.max(1, ty - spacing * 1.25));
     ctx.stroke();
-    ctx.font = `700 ${Math.max(10, Math.round(spacing * 1.22))}px Academico, Georgia, serif`;
+    ctx.font = `700 ${Math.max(8.5, Math.round(spacing * 1.2))}px Academico, Georgia, serif`;
     ctx.textBaseline = 'bottom';
-    ctx.fillText(`= ${meta.bpm}`, tx + 9.5, ty);
+    ctx.fillText(`= ${meta.bpm}`, tx + noteR * 2.7, ty);
   }
 
   if (meta.dynamicMark) {
-    const midY = (trebleY + spacing * 4 + bassY) * 0.5 + spacing * 0.45;
+    const midY = (trebleY + spacing * 4 + bassY) * 0.5 + spacing * 0.35;
     ctx.fillStyle = '#0f172a';
-    ctx.font = `italic 700 ${Math.max(11, Math.round(spacing * 1.48))}px Academico, Georgia, serif`;
+    ctx.font = `italic 700 ${Math.max(9.5, Math.round(spacing * 1.45))}px Academico, Georgia, serif`;
     ctx.textBaseline = 'middle';
-    ctx.fillText(meta.dynamicMark, Math.max(6, layout.contentStartX - 2), midY);
+    ctx.fillText(meta.dynamicMark, Math.max(5, layout.contentStartX - 2), midY);
   }
   ctx.restore();
 

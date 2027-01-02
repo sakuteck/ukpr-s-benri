@@ -116,10 +116,10 @@ export function computeMeasureColumnWidths(
     cursorX += rightWidth;
   }
 
-  const minBarWidth = spacing * 20;
+  const minBarWidth = spacing * 17.5;
   let totalWidth = Math.ceil(cursorX + spacing * 1.0);
   if (totalWidth < minBarWidth && laidOut.length > 0) {
-    const scale = (minBarWidth - spacing * 2.4) / Math.max(1, cursorX - spacing * 1.85);
+    const scale = (minBarWidth - spacing * 2.2) / Math.max(1, cursorX - spacing * 1.85);
     const origin = spacing * 1.85;
     for (const item of laidOut) {
       item.centerX = origin + (item.centerX - origin) * scale;
@@ -204,12 +204,12 @@ export function getMeasureTimeForLocalX(
 }
 
 export function computeGrandStaffGeometry(height: number) {
-  const safeH = Math.max(175, height);
-  const spacing = Math.max(7.2, Math.min(10.8, safeH * 0.044));
+  const safeH = Math.max(112, height);
+  const spacing = Math.max(4.6, Math.min(10.5, safeH * 0.044));
   const staffHeight = spacing * 4;
-  const gap = spacing * 4.55;
+  const gap = spacing * 4.3;
   const totalH = staffHeight * 2 + gap;
-  const trebleY = Math.max(24, Math.round((safeH - totalH) * 0.45));
+  const trebleY = Math.max(Math.round(spacing * 2.5), Math.round((safeH - totalH) * 0.45));
   const bassY = Math.round(trebleY + staffHeight + gap);
   return { trebleY, bassY, spacing, staffHeight };
 }
@@ -217,10 +217,19 @@ export function computeGrandStaffGeometry(height: number) {
 export function computeHeaderWidth(
   isCompact: boolean,
   timeSig: string,
-  keySig?: KeySignatureInfo
+  keySig?: KeySignatureInfo,
+  spacing?: number
 ): number {
-  const base = isCompact ? 76 : 92;
-  const keyExtra = keySig ? Math.min(5, keySig.count) * (isCompact ? 7 : 8.5) : 0;
+  if (spacing !== undefined) {
+    const staveLeft = Math.max(10, Math.round(spacing * 1.75));
+    const clefSpan = spacing * 3.1;
+    const keyCount = keySig ? Math.min(6, keySig.count) : 0;
+    const keySpan = keyCount > 0 ? keyCount * (spacing * 0.88) + spacing * 0.45 : 0;
+    const tsSpan = spacing * (timeSig.length >= 4 ? 2.85 : 2.15);
+    return Math.round(staveLeft + clefSpan + keySpan + tsSpan);
+  }
+  const base = isCompact ? 68 : 88;
+  const keyExtra = keySig ? Math.min(6, keySig.count) * (isCompact ? 6.5 : 8.5) : 0;
   const tsExtra = timeSig.length >= 4 ? 10 : 0;
   return Math.round(base + keyExtra + tsExtra);
 }

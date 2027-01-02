@@ -22,8 +22,17 @@ export {
   ensureScoreFontsReady,
 } from './score/scoreLayout';
 export { renderPinnedScoreHeader, renderMeasureBitmap } from './score/scoreRenderer';
+export type {
+  ScoreBarsMode,
+  ScoreSystemGroup,
+  ScoreSystemRenderLayout,
+} from './score/scoreStageRenderer';
 export {
   findMeasureIndexAtTime,
+  buildScoreSystems,
+  findSystemIndexForMeasure,
+  computeScoreSystemLayout,
+  getSystemTimeForX,
   getWorldXForTime,
   getTimeForWorldX,
   renderScoreStageFrame,

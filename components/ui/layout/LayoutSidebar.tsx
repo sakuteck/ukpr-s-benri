@@ -1,5 +1,6 @@
 import React from 'react';
 import { ToolType } from '../../../types';
+import { getToolPath } from '../../../utils/toolRoutes';
 import PWAInstallButton from '../PWAInstallButton';
 import { BrandIcon, NAV_ITEMS } from './navItems';
 
@@ -49,10 +50,14 @@ const LayoutSidebar: React.FC<LayoutSidebarProps> = ({
               </button>
             </div>
 
-            <div
-              onClick={() => {
-                onSelectTool(ToolType.HOME);
-                if (isMobile) onCloseSidebar();
+            <a
+              href={getToolPath(ToolType.HOME)}
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                  e.preventDefault();
+                  onSelectTool(ToolType.HOME);
+                  if (isMobile) onCloseSidebar();
+                }
               }}
               className={`whitespace-nowrap overflow-hidden transition-all duration-300 cursor-pointer ${
                 isSidebarOpen ? 'opacity-100 w-auto' : 'opacity-0 w-0'
@@ -65,7 +70,7 @@ const LayoutSidebar: React.FC<LayoutSidebarProps> = ({
                   <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400 tracking-wider uppercase mt-0.5">Benri Tools</span>
                 </div>
               </div>
-            </div>
+            </a>
           </div>
 
           {isMobile && isSidebarOpen && (
@@ -120,11 +125,15 @@ const LayoutSidebar: React.FC<LayoutSidebarProps> = ({
                 {items.map((item) => {
                   const isActive = activeTool === item.id;
                   return (
-                    <button
+                    <a
                       key={item.id}
-                      onClick={() => {
-                        onSelectTool(item.id);
-                        if (isMobile) onCloseSidebar();
+                      href={getToolPath(item.id)}
+                      onClick={(e) => {
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                          e.preventDefault();
+                          onSelectTool(item.id);
+                          if (isMobile) onCloseSidebar();
+                        }
                       }}
                       title={item.label}
                       className={`
@@ -157,7 +166,7 @@ const LayoutSidebar: React.FC<LayoutSidebarProps> = ({
                           {item.label}
                         </div>
                       )}
-                    </button>
+                    </a>
                   );
                 })}
               </div>

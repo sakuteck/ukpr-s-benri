@@ -19,7 +19,7 @@ export function drawCurlyGrandBrace(
   botY: number
 ) {
   const h = botY - topY;
-  const w = Math.max(10, Math.min(14.5, h * 0.115));
+  const w = Math.max(6.5, Math.min(14.5, h * 0.115));
   const x1 = x;
   const x3 = x1;
   const x2 = x1 - w;

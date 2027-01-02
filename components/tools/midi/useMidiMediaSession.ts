@@ -41,6 +41,40 @@ export const useMidiMediaSession = ({
     mediaDurationRef.current = midiData?.durationSec || 0;
   }, [midiData]);
 
+  const applyMediaMetadata = useCallback(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    if (!midiData) {
+      ms.metadata = null;
+      return;
+    }
+    if (typeof MediaMetadata === 'undefined') return;
+
+    const info = getTrackArtworkInfo(midiData.fileName);
+    const url256 = resolveAbsoluteAssetUrl(info.src256);
+    const url512 = resolveAbsoluteAssetUrl(info.src512);
+
+    // Pre-decode both sizes so Safari/WebKit holds warm bitmaps for compact + expanded Lock Screen cards
+    if (typeof Image !== 'undefined') {
+      [url256, url512].forEach((u) => {
+        if (!u) return;
+        const img = new Image();
+        img.src = u;
+        img.decode?.().catch(() => {});
+      });
+    }
+
+    ms.metadata = new MediaMetadata({
+      title: getDisplayTrackTitle(midiData.fileName),
+      artist: info.artist,
+      album: info.album,
+      artwork: [
+        { src: url256, sizes: '256x256', type: 'image/jpeg' },
+        { src: url512, sizes: '512x512', type: 'image/jpeg' },
+      ],
+    });
+  }, [midiData]);
+
   const syncMediaPositionState = useCallback(
     (overridePosSec?: number) => {
       if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
@@ -80,22 +114,7 @@ export const useMidiMediaSession = ({
       return;
     }
 
-    if (typeof MediaMetadata !== 'undefined') {
-      const info = getTrackArtworkInfo(midiData.fileName);
-      const artworkUrl = resolveAbsoluteAssetUrl(info.src);
-      const fallbackPng512 = resolveAbsoluteAssetUrl('/pwa-512x512.png');
-
-      ms.metadata = new MediaMetadata({
-        title: getDisplayTrackTitle(midiData.fileName),
-        artist: info.artist,
-        album: info.album,
-        artwork: [
-          { src: artworkUrl, sizes: '512x512', type: 'image/jpeg' },
-          { src: artworkUrl, sizes: '1024x1024', type: 'image/jpeg' },
-          { src: fallbackPng512, sizes: '512x512', type: 'image/png' },
-        ],
-      });
-    }
+    applyMediaMetadata();
 
     const safeSetHandler = (
       action: MediaSessionAction,
@@ -139,6 +158,7 @@ export const useMidiMediaSession = ({
     };
   }, [
     midiData,
+    applyMediaMetadata,
     startPlayback,
     pausePlayback,
     stopPlayback,
@@ -149,9 +169,28 @@ export const useMidiMediaSession = ({
     playTimeRef,
   ]);
 
+  // Refresh MediaMetadata when native audio takes ownership of iOS NowPlaying (fixes blank expanded art on iOS)
+  useEffect(() => {
+    const el = bgAudioRef.current;
+    if (!el || !midiData) return;
+
+    const handleAudioActive = () => {
+      applyMediaMetadata();
+      syncMediaPositionState();
+    };
+
+    el.addEventListener('playing', handleAudioActive);
+    el.addEventListener('loadedmetadata', handleAudioActive);
+    return () => {
+      el.removeEventListener('playing', handleAudioActive);
+      el.removeEventListener('loadedmetadata', handleAudioActive);
+    };
+  }, [bgAudioRef, midiData, applyMediaMetadata, syncMediaPositionState]);
+
   useEffect(() => {
     const onVisibility = () => {
       if (!isPlayingRef.current) return;
+      applyMediaMetadata();
       if (usingNativeAudioRef.current && bgAudioRef.current) {
         const el = bgAudioRef.current;
         if (el.paused && isPlayingRef.current) {
@@ -166,7 +205,15 @@ export const useMidiMediaSession = ({
 
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [isPlayingRef, usingNativeAudioRef, bgAudioRef, engineRef, getExactCurrentSongTime, syncMediaPositionState]);
+  }, [
+    isPlayingRef,
+    usingNativeAudioRef,
+    bgAudioRef,
+    engineRef,
+    getExactCurrentSongTime,
+    applyMediaMetadata,
+    syncMediaPositionState,
+  ]);
 
   return { syncMediaPositionState };
 };

@@ -21,14 +21,36 @@ import MidiToTextConverter from './components/tools/MidiToTextConverter';
 import MidiPianoPlayer from './components/tools/MidiPianoPlayer';
 import RadiusMeasurer from './components/tools/RadiusMeasurer';
 import { ToolType, ToolCategory } from './types';
+import {
+  getToolByPath,
+  getToolPath,
+  normalizePathname,
+  syncDocumentSeo,
+} from './utils/toolRoutes';
 
 const THEME_STORAGE_KEY = 'ukprs-theme';
 
+function resolveInitialTabs(): { tabs: TabInfo[]; activeTabId: string } {
+  const base: TabInfo = { id: 'home', tool: ToolType.HOME, label: 'ホーム' };
+  if (typeof window === 'undefined') {
+    return { tabs: [base], activeTabId: 'home' };
+  }
+  const initialTool = getToolByPath(window.location.pathname);
+  if (initialTool && initialTool !== ToolType.HOME) {
+    const def = NAV_ITEMS.find((item) => item.id === initialTool);
+    return {
+      tabs: [base, { id: initialTool, tool: initialTool, label: def?.label || 'Tool' }],
+      activeTabId: initialTool,
+    };
+  }
+  return { tabs: [base], activeTabId: 'home' };
+}
+
 const App: React.FC = () => {
-  const [tabs, setTabs] = useState<TabInfo[]>([
-    { id: 'home', tool: ToolType.HOME, label: 'ホーム' }
-  ]);
-  const [activeTabId, setActiveTabId] = useState<string>('home');
+  const initialRoute = React.useMemo(() => resolveInitialTabs(), []);
+  const [tabs, setTabs] = useState<TabInfo[]>(initialRoute.tabs);
+  const [activeTabId, setActiveTabId] = useState<string>(initialRoute.activeTabId);
+  const isPopStateRef = React.useRef(false);
 
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -53,6 +75,41 @@ const App: React.FC = () => {
   }, [isDarkMode]);
 
   const activeTool = tabs.find(t => t.id === activeTabId)?.tool || ToolType.HOME;
+
+  useEffect(() => {
+    syncDocumentSeo(activeTool);
+    if (typeof window === 'undefined') return;
+    const targetPath = getToolPath(activeTool);
+    const currentPath = normalizePathname(window.location.pathname);
+    if (currentPath !== targetPath) {
+      if (isPopStateRef.current) {
+        isPopStateRef.current = false;
+      } else {
+        window.history.pushState({ tool: activeTool }, '', targetPath);
+      }
+    } else {
+      isPopStateRef.current = false;
+    }
+  }, [activeTool]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const targetTool = getToolByPath(window.location.pathname) ?? ToolType.HOME;
+      isPopStateRef.current = true;
+      if (targetTool === ToolType.HOME) {
+        setActiveTabId('home');
+        return;
+      }
+      setTabs((prev) => {
+        if (prev.some((t) => t.tool === targetTool)) return prev;
+        const toolDef = NAV_ITEMS.find((item) => item.id === targetTool);
+        return [...prev, { id: targetTool, tool: targetTool, label: toolDef?.label || 'Tool' }];
+      });
+      setActiveTabId(targetTool);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -282,6 +339,7 @@ const Home: React.FC<{ onSelectTool: (tool: ToolType) => void }> = ({ onSelectTo
                   return (
                     <ToolCard
                       key={item.id}
+                      href={getToolPath(item.id)}
                       title={item.label}
                       description={desc}
                       onClick={() => onSelectTool(item.id)}
@@ -441,6 +499,7 @@ const getToolThemeClasses = (tool: ToolType) => {
 };
 
 const ToolCard: React.FC<{
+  href: string;
   title: string;
   description: string;
   onClick: () => void;
@@ -448,10 +507,16 @@ const ToolCard: React.FC<{
   glowBg: string;
   hoverBorder: string;
   icon: React.ReactNode;
-}> = ({ title, description, onClick, badgeBg, glowBg, hoverBorder, icon }) => {
+}> = ({ href, title, description, onClick, badgeBg, glowBg, hoverBorder, icon }) => {
   return (
-    <button
-      onClick={onClick}
+    <a
+      href={href}
+      onClick={(e) => {
+        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+          e.preventDefault();
+          onClick();
+        }
+      }}
       className={`group relative bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl p-5 sm:p-6 md:p-7 shadow-sm hover:shadow-xl border border-slate-200/80 dark:border-slate-800 ${hoverBorder} transition-all duration-200 text-left overflow-hidden flex flex-col justify-between cursor-pointer active:scale-[0.99]`}
     >
       <div className={`absolute top-0 right-0 w-28 h-28 ${glowBg} rounded-full blur-2xl -mr-8 -mt-8 opacity-60 pointer-events-none transition-opacity group-hover:opacity-90`}></div>
@@ -471,7 +536,7 @@ const ToolCard: React.FC<{
           {description}
         </p>
       </div>
-    </button>
+    </a>
   );
 };
 
